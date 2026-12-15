@@ -99,11 +99,14 @@ learn the region at runtime and send the token request there.
 
 ### Changed
 
-- Bumped the Go toolchain (and the `go.mod` minimum) to 1.26.6, picking up
-  the standard-library security fixes GO-2026-6218 (`net/url`), GO-2026-6090
-  and GO-2026-5856 (`crypto/tls`), GO-2026-6089 and GO-2026-5026
-  (`net/http`), and GO-2026-5972 (`encoding/asn1`). Consumers now require
-  Go ≥ 1.26.6.
+- Bumped the Go toolchain (and the `go.mod` minimum) to 1.26.12, picking up
+  the standard-library security fixes GO-2026-6218 (`net/url`), GO-2026-6090,
+  GO-2026-5856 and GO-2026-6607 (`crypto/tls`), GO-2026-6089, GO-2026-5026,
+  GO-2026-6603, GO-2026-6605, GO-2026-6610, GO-2026-6611, GO-2026-6612,
+  GO-2026-6613, GO-2026-6617, GO-2026-6859, GO-2026-7049, GO-2026-7051 and
+  GO-2026-7052 (`net/http`), GO-2026-6608 (`net/textproto`), GO-2026-6809
+  (`crypto/x509`), GO-2026-6604 (`os`, Windows) and GO-2026-5972
+  (`encoding/asn1`). Consumers now require Go ≥ 1.26.12.
 
 ## v0.5.2 — 2026-07-07
 
