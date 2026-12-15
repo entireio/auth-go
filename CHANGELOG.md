@@ -46,6 +46,19 @@
 
 ### Added
 
+- New `contexts` package: the login-context store (`contexts.json`) shared
+  by the Entire CLIs, ported from entireio/cli so every CLI reads and writes
+  the file the same way. `Load`, `Save` and `Modify` (one lock across
+  read-modify-write), `File.Find` / `Upsert` / `Delete` / `ContextsForIssuer`
+  / `Names`, and `File.Active` for `--context` > `$ENTIRE_CONTEXT` >
+  `current_context` selection with `UnknownContextError` for an explicit
+  name that isn't stored. Deleting the current context clears it rather than
+  switching to another login. JSON fields the package doesn't model, at the
+  top level and per context, survive load and save, and `Upsert` carries a
+  replaced entry's unknown fields over, so an older binary can't strip a
+  newer one's fields. The file is written 0600 by atomic temp+rename in a
+  0700 directory under an advisory lock; a symlinked or non-regular
+  `contexts.json` and a relative config directory are refused.
 - New `crossjuris` package: an `http.RoundTripper` that follows
   entire-core's cross-jurisdiction `421 Misdirected Request` to the
   `home_core_url` in its body, once, replaying the buffered request body.
