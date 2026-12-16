@@ -12,6 +12,9 @@
 // The file is written 0600 by atomic temp+rename, inside a 0700 directory,
 // under an exclusive advisory lock on contexts.json.lock. A symlinked or
 // non-regular contexts.json is refused, as is a relative config directory.
+//
+// Code that also holds a tokenmanager refresh lock takes that lock first and
+// this one second, as MigrateLegacyHandles does.
 package contexts
 
 import (

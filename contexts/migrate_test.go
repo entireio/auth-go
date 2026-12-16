@@ -304,6 +304,23 @@ func TestMigrateLegacyHandles_RecordsACopyThatOutlastsCtx(t *testing.T) {
 	wantField(t, contextByName(t, readDoc(t, dir), "gh"), "sub", "acct-1")
 }
 
+func TestMigrateLegacyHandles_KeepsEntriesAHandleSharesWithItsSub(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeRaw(t, dir, `{"contexts":[
+    {"name": "same", "core_url": "https://us.example", "handle": "acct-1", "keychain_service": "kc:us"}
+  ]}`)
+	m := migration(t)
+	m.Copy = func(*contexts.Context) (string, error) { return "acct-1", nil }
+	m.Retire = func(*contexts.Context, string) error { t.Error("Retire called"); return nil }
+	if _, err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
+		t.Fatalf("MigrateLegacyHandles: %v", err)
+	}
+	c := contextByName(t, readDoc(t, dir), "same")
+	wantField(t, c, "sub", "acct-1")
+	wantField(t, c, "handle", nil)
+}
+
 func TestMigrateLegacyHandles_RemovingTheCurrentContextClearsIt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

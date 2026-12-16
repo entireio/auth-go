@@ -52,7 +52,8 @@ type HandleMigration struct {
 	Copy func(c *Context) (sub string, err error)
 	// Retire deletes the entries c had under legacyHandle, for a migrated
 	// context and for one Copy found no token for. It runs only once
-	// contexts.json no longer refers to them.
+	// contexts.json no longer refers to them, and never for a context whose
+	// legacy handle was already its sub.
 	Retire func(c *Context, legacyHandle string) error
 }
 
@@ -131,6 +132,9 @@ func MigrateLegacyHandles(ctx context.Context, configDir string, m HandleMigrati
 		return nil, errors.Join(append(errs, err)...)
 	}
 	for _, mv := range recorded {
+		if mv.handle == mv.c.Sub {
+			continue
+		}
 		if err := m.Retire(mv.c, mv.handle); err != nil {
 			errs = append(errs, fmt.Errorf("retire legacy keychain entries of context %q: %w", mv.c.Name, err))
 		}
