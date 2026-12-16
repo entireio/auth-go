@@ -83,9 +83,9 @@ func TestMigrateLegacyHandles(t *testing.T) {
 		t.Errorf("contexts.json holds %v, want [gh goog done]", got)
 	}
 	for name, want := range map[string]map[string]any{
-		"gh":   {"sub": "acct-1", "handle": nil},
-		"goog": {"sub": "acct-3", "handle": nil},
-		"done": {"sub": "acct-2", "handle": nil},
+		"gh":   {"sub": "acct-1", "handle": "acct-1"},
+		"goog": {"sub": "acct-3", "handle": "acct-3"},
+		"done": {"sub": "acct-2", "handle": "acct-2"},
 	} {
 		c := contextByName(t, doc, name)
 		for k, v := range want {
@@ -318,7 +318,7 @@ func TestMigrateLegacyHandles_KeepsEntriesAHandleSharesWithItsSub(t *testing.T) 
 	}
 	c := contextByName(t, readDoc(t, dir), "same")
 	wantField(t, c, "sub", "acct-1")
-	wantField(t, c, "handle", nil)
+	wantField(t, c, "handle", "acct-1")
 }
 
 func TestMigrateLegacyHandles_RemovingTheCurrentContextClearsIt(t *testing.T) {
@@ -385,7 +385,7 @@ func TestKeychainAccount(t *testing.T) {
 	}
 }
 
-func TestLegacyHandle_DroppedOnceSubIsSet(t *testing.T) {
+func TestHandle_WrittenAsTheSubOnceSet(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeRaw(t, dir, `{"contexts":[{"name":"a","sub":"acct-1","handle":"octocat"},{"name":"b","handle":"hubot"}]}`)
@@ -400,7 +400,10 @@ func TestLegacyHandle_DroppedOnceSubIsSet(t *testing.T) {
 		t.Errorf("LegacyHandle = %q, want hubot", got)
 	}
 	f.Find("b").Sub = "acct-2"
-	if got := mustJSON(t, f); strings.Contains(got, `"handle"`) {
-		t.Errorf("saved %s, want no handle once every entry has a sub", got)
+	if err := contexts.Save(dir, f); err != nil {
+		t.Fatalf("Save: %v", err)
 	}
+	doc := readDoc(t, dir)
+	wantField(t, contextByName(t, doc, "a"), "handle", "acct-1")
+	wantField(t, contextByName(t, doc, "b"), "handle", "acct-2")
 }

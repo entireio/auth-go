@@ -57,14 +57,21 @@ func (c *Context) UnmarshalJSON(data []byte) error {
 	}
 	*c = Context(p)
 	c.extra = extra
-	c.dropMigratedHandle()
+	if c.Sub != "" {
+		c.LegacyHandle = ""
+	}
 	return nil
 }
 
 // MarshalJSON writes the modelled fields followed by any unknown fields read
 // by UnmarshalJSON.
 func (c Context) MarshalJSON() ([]byte, error) {
-	c.dropMigratedHandle()
+	// Binaries built before Sub read the keychain account from "handle", and
+	// rewrite the file without "sub". Remove after 2027-03-16, once every
+	// entire-core can be presumed to use this package.
+	if c.Sub != "" {
+		c.LegacyHandle = c.Sub
+	}
 	known, err := json.Marshal(plainContext(c))
 	if err != nil {
 		return nil, err

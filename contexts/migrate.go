@@ -22,12 +22,6 @@ func (c *Context) KeychainAccount() string {
 	return c.LegacyHandle
 }
 
-func (c *Context) dropMigratedHandle() {
-	if c.Sub != "" {
-		c.LegacyHandle = ""
-	}
-}
-
 func (c *Context) needsMigration() bool {
 	return c != nil && c.Sub == "" && c.LegacyHandle != ""
 }

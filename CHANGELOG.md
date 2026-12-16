@@ -67,6 +67,9 @@
   keychain entries. The file is locked only while it is rewritten, so a
   keychain prompt during the move doesn't block other readers. A legacy login with no stored token is
   removed and returned, so the caller can tell the user to log in again.
+  Until 2027-03-16 a context with a `sub` is still written with `handle` set
+  to it, so binaries built before this package keep finding its tokens, and
+  a file one of them rewrites is repaired by the next migration.
   `File.NameFor` names a login and returns the context it replaces: the
   existing context for the same account, whichever provider it used, else
   `<label>@<login server host>`. The caller passes the label; an empty one

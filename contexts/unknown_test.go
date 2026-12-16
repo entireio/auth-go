@@ -58,7 +58,7 @@ func TestUnknownFields_SurviveLoadModifySave(t *testing.T) {
 				us := contextByName(t, doc, "us")
 				wantField(t, us, "keychain_service", "kc:us2")
 				wantField(t, us, "sub", "acct-1")
-				wantField(t, us, "handle", nil)
+				wantField(t, us, "handle", "acct-1")
 				wantField(t, us, "region_hint", "acct-1")
 			},
 		},
@@ -165,8 +165,8 @@ func TestUnknownFields_UpsertKeepsNewValue(t *testing.T) {
 
 func TestMarshal_WithoutUnknownFieldsMatchesPlainStruct(t *testing.T) {
 	t.Parallel()
-	f := &contexts.File{Contexts: []*contexts.Context{{Name: "a", CoreURL: "https://a.example", Sub: "acct-1", KeychainService: "kc"}}}
-	const want = `{"contexts":[{"name":"a","core_url":"https://a.example","sub":"acct-1","keychain_service":"kc"}]}`
+	f := &contexts.File{Contexts: []*contexts.Context{{Name: "a", CoreURL: "https://a.example", LegacyHandle: "paul", KeychainService: "kc"}}}
+	const want = `{"contexts":[{"name":"a","core_url":"https://a.example","handle":"paul","keychain_service":"kc"}]}`
 	if got := mustJSON(t, f); got != want {
 		t.Errorf("Marshal = %s, want %s", got, want)
 	}
