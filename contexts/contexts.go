@@ -36,10 +36,9 @@ type Context struct {
 	// keychain account the login's tokens are stored under. One account can
 	// sign in through several providers; they all share a Sub.
 	Sub string `json:"sub,omitempty"`
-	// LegacyHandle is the "handle" that releases before Sub keyed the
-	// keychain by. Only entries without a Sub keep it; see
-	// MigrateLegacyHandles.
+
 	LegacyHandle string `json:"handle,omitempty"`
+
 	// KeychainService is the OS-keyring slot holding the access token; the
 	// refresh token lives at KeychainService+":refresh".
 	KeychainService string `json:"keychain_service"`

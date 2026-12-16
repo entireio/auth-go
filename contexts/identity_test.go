@@ -83,6 +83,11 @@ func TestNameFor(t *testing.T) {
 			want:   "octocat@us.auth.entire.io-2",
 		},
 		{
+			name:   "host taken from the normalised issuer",
+			claims: &tokens.UnverifiedClaims{Issuer: "HTTPS://AU.auth.entire.io:443/", Subject: "acct-8", Provider: "github", Handle: "mona"},
+			want:   "github:mona@au.auth.entire.io",
+		},
+		{
 			name:   "no provider",
 			claims: &tokens.UnverifiedClaims{Issuer: auIssuer, Subject: "acct-6", Handle: "svc"},
 			want:   "acct-6@au.auth.entire.io",

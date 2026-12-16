@@ -63,8 +63,9 @@
   which is also its keychain account. Entries written by older releases carry
   only a `handle`: `Context.KeychainAccount` falls back to it, and
   `MigrateLegacyHandles` moves each such login to its `sub` once, holding its
-  login server's refresh lock and the file lock, with the caller copying and
-  then retiring the keychain entries. A legacy login with no stored token is
+  login server's refresh lock, with the caller copying and then retiring the
+  keychain entries. The file is locked only while it is rewritten, so a
+  keychain prompt during the move doesn't block other readers. A legacy login with no stored token is
   removed and returned, so the caller can tell the user to log in again.
   `File.NameFor` names a login and returns the context it replaces: the
   existing context for the same account, whichever provider it used, else

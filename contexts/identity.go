@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/entireio/auth-go/internal/oauthhttp"
 	"github.com/entireio/auth-go/tokens"
 )
 
@@ -25,8 +26,8 @@ func (f *File) NameFor(claims *tokens.UnverifiedClaims, label string) (name stri
 	if label == "" {
 		label = defaultLabel(claims)
 	}
-	host := claims.Issuer
-	if u, err := url.Parse(claims.Issuer); err == nil && u.Host != "" {
+	host := oauthhttp.NormalizeOriginURL(claims.Issuer)
+	if u, err := url.Parse(host); err == nil && u.Host != "" {
 		host = u.Host
 	}
 	name = label + "@" + host
@@ -54,10 +55,13 @@ func defaultLabel(claims *tokens.UnverifiedClaims) string {
 // findLogin returns the first context on the claims' login server for the
 // same account, else the first unmigrated one with the same handle.
 func (f *File) findLogin(claims *tokens.UnverifiedClaims) *Context {
+	if claims.Subject == "" {
+		return nil
+	}
 	var legacy *Context
 	for _, c := range f.ContextsForIssuer(claims.Issuer) {
 		switch {
-		case claims.Subject != "" && c.Sub == claims.Subject:
+		case c.Sub == claims.Subject:
 			return c
 		case legacy == nil && claims.Handle != "" && c.needsMigration() && c.LegacyHandle == claims.Handle:
 			legacy = c

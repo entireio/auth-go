@@ -231,6 +231,79 @@ func TestMigrateLegacyHandles_WaitsForTheRefreshLock(t *testing.T) {
 	wantField(t, contextByName(t, doc, "goog"), "sub", "acct-3")
 }
 
+func TestMigrateLegacyHandles_CallbacksRunWithoutTheFileLock(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeRaw(t, dir, legacyFile)
+	m := migration(t)
+	m.Copy = func(c *contexts.Context) (string, error) {
+		if _, err := contexts.Load(dir); err != nil {
+			t.Errorf("Load during Copy(%q): %v", c.Name, err)
+		}
+		return subByHandle(c)
+	}
+	m.Retire = func(c *contexts.Context, _ string) error {
+		if _, err := contexts.Load(dir); err != nil {
+			t.Errorf("Load during Retire(%q): %v", c.Name, err)
+		}
+		return nil
+	}
+	if _, err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
+		t.Fatalf("MigrateLegacyHandles: %v", err)
+	}
+}
+
+func TestMigrateLegacyHandles_SkipsAContextRemovedDuringCopy(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeRaw(t, dir, legacyFile)
+	var retired []string
+	m := migration(t)
+	m.Copy = func(c *contexts.Context) (string, error) {
+		if c.Name == "gh" {
+			if err := contexts.Modify(dir, func(f *contexts.File) (bool, error) {
+				f.Delete("gh")
+				return true, nil
+			}); err != nil {
+				t.Errorf("Modify: %v", err)
+			}
+		}
+		return subByHandle(c)
+	}
+	m.Retire = func(c *contexts.Context, _ string) error {
+		retired = append(retired, c.Name)
+		return nil
+	}
+	if _, err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
+		t.Fatalf("MigrateLegacyHandles: %v", err)
+	}
+	if want := []string{"goog", "gone"}; !slices.Equal(retired, want) {
+		t.Errorf("Retire ran for %v, want %v", retired, want)
+	}
+	doc := readDoc(t, dir)
+	if got := docNames(doc); !slices.Equal(got, []string{"goog", "done"}) {
+		t.Errorf("contexts.json holds %v, want [goog done]", got)
+	}
+	wantField(t, contextByName(t, doc, "goog"), "sub", "acct-3")
+}
+
+func TestMigrateLegacyHandles_RecordsACopyThatOutlastsCtx(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeRaw(t, dir, legacyFile)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	m := migration(t)
+	m.Copy = func(c *contexts.Context) (string, error) {
+		cancel()
+		return subByHandle(c)
+	}
+	if _, err := contexts.MigrateLegacyHandles(ctx, dir, m); err != nil {
+		t.Fatalf("MigrateLegacyHandles: %v", err)
+	}
+	wantField(t, contextByName(t, readDoc(t, dir), "gh"), "sub", "acct-1")
+}
+
 func TestMigrateLegacyHandles_RemovingTheCurrentContextClearsIt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
