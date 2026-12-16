@@ -46,6 +46,37 @@
 
 ### Added
 
+- New `contexts` package: the login-context store (`contexts.json`) shared
+  by the Entire CLIs, ported from entireio/cli so every CLI reads and writes
+  the file the same way. `Load`, `Save` and `Modify` (one lock across
+  read-modify-write), `File.Find` / `Upsert` / `Delete` / `ContextsForIssuer`
+  / `Names`, and `File.Active` for `--context` > `$ENTIRE_CONTEXT` >
+  `current_context` selection with `UnknownContextError` for an explicit
+  name that isn't stored. Deleting the current context clears it rather than
+  switching to another login. JSON fields the package doesn't model, at the
+  top level and per context, survive load and save, and `Upsert` carries a
+  replaced entry's unknown fields over, so an older binary can't strip a
+  newer one's fields. The file is written 0600 by atomic temp+rename in a
+  0700 directory under an advisory lock; a symlinked or non-regular
+  `contexts.json` and a relative config directory are refused.
+  A context records its Entire account as `Sub` (the token's `sub` claim),
+  which is also its keychain account. Entries written by older releases carry
+  only a `handle`: `Context.KeychainAccount` falls back to it, and
+  `MigrateLegacyHandles` moves each such login to its `sub` once, holding its
+  login server's refresh lock, with the caller copying and then retiring the
+  keychain entries. The file is locked only while it is rewritten, so a
+  keychain prompt during the move doesn't block other readers. A legacy login with no stored token is
+  removed and returned, so the caller can tell the user to log in again.
+  Until 2027-03-16 a context with a `sub` is still written with `handle` set
+  to it, so binaries built before this package keep finding its tokens, and
+  a file one of them rewrites is repaired by the next migration.
+  `File.NameFor` names a login and returns the context it replaces: the
+  existing context for the same account, whichever provider it used, else
+  `<label>@<login server host>`. The caller passes the label; an empty one
+  becomes `<provider>:<handle>`, or the account's `sub`.
+- `tokenmanager.AcquireRefreshLock` takes the cross-process lock a `Manager`
+  with the same `LockDir`, `ClientID` and issuer holds while it refreshes, so
+  other code can rewrite that credential without racing a refresh.
 - New `crossjuris` package: an `http.RoundTripper` that follows
   entire-core's cross-jurisdiction `421 Misdirected Request` to the
   `home_core_url` in its body, once, replaying the buffered request body.
@@ -96,6 +127,8 @@ learn the region at runtime and send the token request there.
 - `deviceflow.Client.TokenBaseURL` — overrides `BaseURL` for the token
   endpoint only (`PollDeviceAuth` / `PollUntil`). Empty means "use BaseURL".
   Set it between `StartDeviceAuth` and the first poll.
+- `tokens.UnverifiedClaims.Provider` — the token's `provider` claim: the
+  identity provider the login signed in through, such as `github`.
 
 ### Changed
 

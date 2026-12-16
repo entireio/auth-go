@@ -101,12 +101,13 @@ func TestParseClaims_BasicFields(t *testing.T) {
 	t.Parallel()
 
 	jwt := makeJWT(t, map[string]any{
-		"iss":    "https://entire.io",
-		"sub":    "01HX...",
-		"aud":    "entire-cli",
-		"exp":    1800000000,
-		"iat":    1799999000,
-		"handle": "alex",
+		"iss":      "https://entire.io",
+		"sub":      "01HX...",
+		"aud":      "entire-cli",
+		"exp":      1800000000,
+		"iat":      1799999000,
+		"handle":   "alex",
+		"provider": "github",
 	})
 
 	got, err := ParseClaims(jwt)
@@ -122,6 +123,9 @@ func TestParseClaims_BasicFields(t *testing.T) {
 	}
 	if got.Handle != "alex" {
 		t.Errorf("Handle = %q", got.Handle)
+	}
+	if got.Provider != "github" {
+		t.Errorf("Provider = %q", got.Provider)
 	}
 	if !got.ExpiresAt.Equal(time.Unix(1800000000, 0).UTC()) {
 		t.Errorf("ExpiresAt = %v", got.ExpiresAt)

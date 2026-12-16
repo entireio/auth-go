@@ -109,6 +109,7 @@ type UnverifiedClaims struct {
 	Subject   string
 	Audience  []string
 	Handle    string
+	Provider  string
 	ExpiresAt time.Time
 	IssuedAt  time.Time
 	NotBefore time.Time
@@ -179,22 +180,24 @@ func ParseClaims(jwt string) (*UnverifiedClaims, error) {
 	}
 
 	var raw struct {
-		Iss    string          `json:"iss"`
-		Sub    string          `json:"sub"`
-		Aud    json.RawMessage `json:"aud"`
-		Exp    int64           `json:"exp"`
-		Iat    int64           `json:"iat"`
-		Nbf    int64           `json:"nbf"`
-		Handle string          `json:"handle"`
+		Iss      string          `json:"iss"`
+		Sub      string          `json:"sub"`
+		Aud      json.RawMessage `json:"aud"`
+		Exp      int64           `json:"exp"`
+		Iat      int64           `json:"iat"`
+		Nbf      int64           `json:"nbf"`
+		Handle   string          `json:"handle"`
+		Provider string          `json:"provider"`
 	}
 	if err := json.Unmarshal(payload, &raw); err != nil {
 		return nil, fmt.Errorf("%w: parse payload: %w", ErrMalformedJWT, err)
 	}
 
 	c := &UnverifiedClaims{
-		Issuer:  raw.Iss,
-		Subject: raw.Sub,
-		Handle:  raw.Handle,
+		Issuer:   raw.Iss,
+		Subject:  raw.Sub,
+		Handle:   raw.Handle,
+		Provider: raw.Provider,
 	}
 
 	if raw.Exp != 0 {

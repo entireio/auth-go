@@ -185,6 +185,48 @@ func TestProcessLock_DefaultDerivesPerIdentityPath(t *testing.T) {
 	}
 }
 
+func TestAcquireRefreshLock_ExcludesTheManagersLock(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	m, err := New(Config{Issuer: "https://auth.example.com", ClientID: "cli-a", Store: newMemStore(), LockDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := AcquireRefreshLock(t.Context(), dir, "cli-a", "HTTPS://Auth.Example.com/")
+	if err != nil {
+		t.Fatalf("AcquireRefreshLock: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if r, err := m.processLock().Acquire(ctx); err == nil {
+		r()
+		t.Fatal("Manager acquired its lock while AcquireRefreshLock held it")
+	}
+	release()
+	r, err := m.processLock().Acquire(t.Context())
+	if err != nil {
+		t.Fatalf("Manager lock after release: %v", err)
+	}
+	r()
+}
+
+func TestAcquireRefreshLock_RejectsBadInput(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, clientID, issuer string }{
+		{"no client ID", "", "https://auth.example.com"},
+		{"issuer with a path", "cli-a", "https://auth.example.com/oauth"},
+		{"plain http off loopback", "cli-a", "http://auth.example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if release, err := AcquireRefreshLock(t.Context(), t.TempDir(), tc.clientID, tc.issuer); err == nil {
+				release()
+				t.Fatal("AcquireRefreshLock = nil error")
+			}
+		})
+	}
+}
+
 func expiredJWT(t *testing.T) string {
 	t.Helper()
 	return makeJWTWithExp(t, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), nil)
