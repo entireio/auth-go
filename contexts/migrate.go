@@ -8,64 +8,61 @@ import (
 
 	"github.com/entireio/auth-go/internal/oauthhttp"
 	"github.com/entireio/auth-go/tokenmanager"
-	"github.com/entireio/auth-go/tokens"
 )
 
 // KeychainAccount is the keychain account c's tokens are stored under: its
-// ProviderID, or its LegacyHandle until MigrateLegacyHandles has moved it.
+// Sub, or its LegacyHandle until MigrateLegacyHandles has moved it.
 func (c *Context) KeychainAccount() string {
 	if c == nil {
 		return ""
 	}
-	if c.ProviderID != "" {
-		return c.ProviderID
+	if c.Sub != "" {
+		return c.Sub
 	}
 	return c.LegacyHandle
 }
 
 func (c *Context) dropMigratedHandle() {
-	if c.ProviderID != "" {
+	if c.Sub != "" {
 		c.LegacyHandle = ""
 	}
 }
 
 func (c *Context) needsMigration() bool {
-	return c != nil && c.ProviderID == "" && c.LegacyHandle != ""
+	return c != nil && c.Sub == "" && c.LegacyHandle != ""
 }
 
 // HandleMigration moves a context's keychain entries from its LegacyHandle to
-// its ProviderID. The keychain layout belongs to the caller.
+// its Sub. The keychain layout belongs to the caller.
 type HandleMigration struct {
 	// ClientID and LockDir are the tokenmanager.Config values the caller
 	// refreshes these logins with. Each login server's refresh lock is held
-	// from Claims to Retire, so no refresh rotates a token mid-move.
+	// from Copy to Retire, so no refresh rotates a token mid-move.
 	ClientID string
 	LockDir  string
-	// Claims returns the claims of the access token stored for c, typically
-	// tokens.ParseClaims. nil, or claims without a provider ID, leaves c as it
-	// is, for a login whose tokens are gone or predate the provider claims.
-	// Claims, Copy and Retire run under the refresh lock, so they must not use
-	// a tokenmanager.Manager for c's login server.
-	Claims func(c *Context) (*tokens.UnverifiedClaims, error)
-	// Copy stores c's tokens under the keychain account providerID too,
-	// leaving the entries under c.LegacyHandle in place.
-	Copy func(c *Context, providerID string) error
+	// Copy reads the access token stored for c, stores c's tokens under the
+	// keychain account named by its sub claim too, leaving the entries under
+	// c.LegacyHandle in place, and returns that sub. Returning "" leaves c as
+	// it is, for a login whose tokens are gone. Copy and Retire run under the
+	// refresh lock, so they must not use a tokenmanager.Manager for c's login
+	// server.
+	Copy func(c *Context) (sub string, err error)
 	// Retire deletes the entries c had under legacyHandle. It runs only once
 	// contexts.json no longer refers to them.
 	Retire func(c *Context, legacyHandle string) error
 }
 
 // MigrateLegacyHandles gives every context that has only a LegacyHandle its
-// ProviderID and Sub, read from its stored access token. For each login server involved it takes the refresh lock, then
-// the contexts.json lock, and holds both while it copies each context's
-// keychain entries, rewrites the file without "handle", and retires the old
-// entries. A migrated context is never offered to m again, so each login
-// migrates once; one without usable claims, or that fails, or whose login server's
-// lock can't be taken, is retried on the next call. Errors from individual
-// contexts are joined; the rest still migrate.
+// Sub. For each login server involved it takes the refresh lock, then the
+// contexts.json lock, and holds both while it copies each context's keychain
+// entries, rewrites the file without "handle", and retires the old entries. A
+// migrated context is never offered to m again, so each login migrates once;
+// one whose tokens are gone, or that fails, or whose login server's lock can't
+// be taken, is retried on the next call. Errors from individual contexts are
+// joined; the rest still migrate.
 func MigrateLegacyHandles(ctx context.Context, configDir string, m HandleMigration) error {
-	if m.Claims == nil || m.Copy == nil || m.Retire == nil || m.ClientID == "" {
-		return errors.New("contexts: HandleMigration needs ClientID, Claims, Copy and Retire")
+	if m.Copy == nil || m.Retire == nil || m.ClientID == "" {
+		return errors.New("contexts: HandleMigration needs ClientID, Copy and Retire")
 	}
 	f, err := Load(configDir)
 	if err != nil {
@@ -112,21 +109,16 @@ func migrateLocked(configDir string, m HandleMigration, locked map[string]bool) 
 		if !c.needsMigration() || !locked[issuerKey(c)] {
 			continue
 		}
-		claims, err := m.Claims(c)
+		sub, err := m.Copy(c)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("migrate context %q: %w", c.Name, err))
 			continue
 		}
-		if claims == nil || claims.ProviderID() == "" {
-			continue
-		}
-		if err := m.Copy(c, claims.ProviderID()); err != nil {
-			errs = append(errs, fmt.Errorf("migrate context %q: %w", c.Name, err))
+		if sub == "" {
 			continue
 		}
 		retired[c] = c.LegacyHandle
-		c.ProviderID = claims.ProviderID()
-		c.Sub = claims.Subject
+		c.Sub = sub
 		c.LegacyHandle = ""
 	}
 	if len(retired) == 0 {

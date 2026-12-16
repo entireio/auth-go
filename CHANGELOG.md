@@ -59,21 +59,17 @@
   newer one's fields. The file is written 0600 by atomic temp+rename in a
   0700 directory under an advisory lock; a symlinked or non-regular
   `contexts.json` and a relative config directory are refused.
-  A context names its account by `ProviderID` (`provider_id`,
-  `"<provider>:<provider_user_id>"`, such as `github:583231`), which is also
-  its keychain account. Entries written by older releases carry only a
-  `handle`: `Context.KeychainAccount` falls back to it, and
-  `MigrateLegacyHandles` moves each such login to its provider ID once,
-  holding its login server's refresh lock and the file lock, with the caller
-  copying and then retiring the keychain entries. It also fills in `Sub`, the
-  Entire account ID, from the stored token. `File.FindAccount` finds a login
-  for the same account whichever provider it used, and `File.NameFor` picks a
+  A context records its Entire account as `Sub` (the token's `sub` claim),
+  which is also its keychain account. Entries written by older releases carry
+  only a `handle`: `Context.KeychainAccount` falls back to it, and
+  `MigrateLegacyHandles` moves each such login to its `sub` once, holding its
+  login server's refresh lock and the file lock, with the caller copying and
+  then retiring the keychain entries. `File.FindAccount` finds a login for
+  the same account whichever provider it used, and `File.NameFor` picks a
   login's name: its existing context's, else `<handle>@<login server host>`.
 - `tokenmanager.AcquireRefreshLock` takes the cross-process lock a `Manager`
   with the same `LockDir`, `ClientID` and issuer holds while it refreshes, so
   other code can rewrite that credential without racing a refresh.
-- `tokens.UnverifiedClaims` gains `Provider` and `ProviderUserID`, and
-  `ProviderID()` joins them as `"<provider>:<provider_user_id>"`.
 - New `crossjuris` package: an `http.RoundTripper` that follows
   entire-core's cross-jurisdiction `421 Misdirected Request` to the
   `home_core_url` in its body, once, replaying the buffered request body.

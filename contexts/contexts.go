@@ -1,7 +1,7 @@
 // Package contexts is the shared login-context store for the Entire CLIs.
 //
 // One file, contexts.json in the caller's config directory, holds a list of
-// named logins (login server, provider ID, keychain slot) and
+// named logins (login server, account, keychain slot) and
 // current_context, the default login. Every CLI that reads or writes the file
 // goes through this package, so they agree on its semantics.
 //
@@ -32,17 +32,12 @@ type Context struct {
 	Name string `json:"name"`
 	// CoreURL is the login server URL, taken from the login token's iss claim.
 	CoreURL string `json:"core_url"`
-	// ProviderID is the identity-provider account the login authenticated as,
-	// "<provider>:<provider_user_id>" from the login token's claims, such as
-	// "github:583231", "google:101827…" or "workos:user_01J8…". It is also the
-	// keychain account the login's tokens are stored under.
-	ProviderID string `json:"provider_id,omitempty"`
-	// Sub is the Entire account ID, the login token's sub claim. One account
-	// can sign in through several providers, so several provider IDs can share
-	// a Sub; see FindAccount.
+	// Sub is the Entire account ID, the login token's sub claim, and the
+	// keychain account the login's tokens are stored under. One account can
+	// sign in through several providers; they all share a Sub.
 	Sub string `json:"sub,omitempty"`
-	// LegacyHandle is the "handle" that releases before ProviderID keyed the
-	// keychain by. Only entries without a ProviderID keep it; see
+	// LegacyHandle is the "handle" that releases before Sub keyed the
+	// keychain by. Only entries without a Sub keep it; see
 	// MigrateLegacyHandles.
 	LegacyHandle string `json:"handle,omitempty"`
 	// KeychainService is the OS-keyring slot holding the access token; the

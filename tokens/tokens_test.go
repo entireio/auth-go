@@ -403,29 +403,3 @@ func TestParseClaims_AcceptsSignedAlgs(t *testing.T) {
 		})
 	}
 }
-
-func TestParseClaims_ProviderID(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name   string
-		claims map[string]any
-		want   string
-	}{
-		{"github", map[string]any{"provider": "github", "provider_user_id": "583231", "handle": "octocat"}, "github:583231"},
-		{"google", map[string]any{"provider": "google", "provider_user_id": "101827", "handle": "google-101827"}, "google:101827"},
-		{"workos", map[string]any{"provider": "workos", "provider_user_id": "user_01J8", "handle": "acme.com:user_01J8"}, "workos:user_01J8"},
-		{"no provider", map[string]any{"provider_user_id": "583231"}, ""},
-		{"no provider user id", map[string]any{"provider": "github"}, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := ParseClaims(makeJWT(t, tc.claims))
-			if err != nil {
-				t.Fatalf("ParseClaims() error = %v", err)
-			}
-			if id := got.ProviderID(); id != tc.want {
-				t.Errorf("ProviderID() = %q, want %q", id, tc.want)
-			}
-		})
-	}
-}

@@ -14,11 +14,10 @@ const (
 
 func identityFile() *contexts.File {
 	return &contexts.File{Contexts: []*contexts.Context{
-		{Name: "us.auth.entire.io", CoreURL: usIssuer, ProviderID: "github:583231", Sub: "acct-1"},
-		{Name: "google-1018@us.auth.entire.io", CoreURL: usIssuer + "/", ProviderID: "google:1018", Sub: "acct-1"},
+		{Name: "us.auth.entire.io", CoreURL: usIssuer, Sub: "acct-1"},
+		{Name: "google-1018@us.auth.entire.io", CoreURL: usIssuer + "/", Sub: "acct-1"},
 		{Name: "legacy", CoreURL: usIssuer, LegacyHandle: "hubot"},
-		{Name: "no-sub", CoreURL: usIssuer, ProviderID: "github:42"},
-		{Name: "octocat@us.auth.entire.io", CoreURL: usIssuer, ProviderID: "github:999", Sub: "acct-9"},
+		{Name: "octocat@us.auth.entire.io", CoreURL: usIssuer, Sub: "acct-9"},
 	}}
 }
 
@@ -56,43 +55,38 @@ func TestNameFor(t *testing.T) {
 	}{
 		{
 			name:   "same account through another provider keeps its context",
-			claims: &tokens.UnverifiedClaims{Issuer: usIssuer, Subject: "acct-1", Handle: "workos-x", Provider: "workos", ProviderUserID: "x"},
+			claims: &tokens.UnverifiedClaims{Issuer: usIssuer, Subject: "acct-1", Handle: "acme.com:user_x"},
 			want:   "us.auth.entire.io",
 		},
 		{
-			name:   "same provider ID on a context without a sub",
-			claims: &tokens.UnverifiedClaims{Issuer: usIssuer, Subject: "acct-42", Handle: "renamed", Provider: "github", ProviderUserID: "42"},
-			want:   "no-sub",
-		},
-		{
 			name:   "unmigrated context with the same handle",
-			claims: &tokens.UnverifiedClaims{Issuer: usIssuer, Subject: "acct-7", Handle: "hubot", Provider: "github", ProviderUserID: "7"},
+			claims: &tokens.UnverifiedClaims{Issuer: usIssuer, Subject: "acct-7", Handle: "hubot"},
 			want:   "legacy",
 		},
 		{
 			name:   "github",
-			claims: &tokens.UnverifiedClaims{Issuer: auIssuer, Subject: "acct-2", Handle: "octocat", Provider: "github", ProviderUserID: "583231"},
+			claims: &tokens.UnverifiedClaims{Issuer: auIssuer, Subject: "acct-2", Handle: "octocat"},
 			want:   "octocat@au.auth.entire.io",
 		},
 		{
 			name:   "google",
-			claims: &tokens.UnverifiedClaims{Issuer: auIssuer, Subject: "acct-3", Handle: "google-1018", Provider: "google", ProviderUserID: "1018"},
+			claims: &tokens.UnverifiedClaims{Issuer: auIssuer, Subject: "acct-3", Handle: "google-1018"},
 			want:   "google-1018@au.auth.entire.io",
 		},
 		{
 			name:   "workos",
-			claims: &tokens.UnverifiedClaims{Issuer: auIssuer, Subject: "acct-4", Handle: "acme.com:user_01J8", Provider: "workos", ProviderUserID: "user_01J8"},
+			claims: &tokens.UnverifiedClaims{Issuer: auIssuer, Subject: "acct-4", Handle: "acme.com:user_01J8"},
 			want:   "acme.com:user_01J8@au.auth.entire.io",
 		},
 		{
 			name:   "name held by another account",
-			claims: &tokens.UnverifiedClaims{Issuer: usIssuer, Subject: "acct-5", Handle: "octocat", Provider: "github", ProviderUserID: "5"},
+			claims: &tokens.UnverifiedClaims{Issuer: usIssuer, Subject: "acct-5", Handle: "octocat"},
 			want:   "octocat@us.auth.entire.io-2",
 		},
 		{
 			name:   "no handle",
-			claims: &tokens.UnverifiedClaims{Issuer: auIssuer, Subject: "acct-6", Provider: "github", ProviderUserID: "6"},
-			want:   "github:6@au.auth.entire.io",
+			claims: &tokens.UnverifiedClaims{Issuer: auIssuer, Subject: "acct-6"},
+			want:   "acct-6@au.auth.entire.io",
 		},
 		{
 			name: "nil claims",
