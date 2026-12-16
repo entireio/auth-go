@@ -15,7 +15,7 @@ const fileWithUnknownFields = `{
   "cluster_contexts": {"git.example": "us"},
   "future_top": [1, {"nested": true}],
   "contexts": [
-    {"name": "us", "core_url": "https://us.example", "handle": "paul", "keychain_service": "kc:us", "sub": "acct-1", "future": {"x": 1}},
+    {"name": "us", "core_url": "https://us.example", "handle": "paul", "keychain_service": "kc:us", "region_hint": "acct-1", "future": {"x": 1}},
     {"name": "eu", "core_url": "https://eu.example", "handle": "paul", "keychain_service": "kc:eu"}
   ]
 }`
@@ -33,7 +33,7 @@ func TestUnknownFields_SurviveLoadModifySave(t *testing.T) {
 			check: func(t *testing.T, doc map[string]any) {
 				t.Helper()
 				wantField(t, doc, "current_context", "eu")
-				wantField(t, contextByName(t, doc, "us"), "sub", "acct-1")
+				wantField(t, contextByName(t, doc, "us"), "region_hint", "acct-1")
 			},
 		},
 		{
@@ -44,7 +44,7 @@ func TestUnknownFields_SurviveLoadModifySave(t *testing.T) {
 				us := contextByName(t, doc, "us")
 				wantField(t, us, "keychain_service", "kc:renamed")
 				wantField(t, us, "handle", "paul")
-				wantField(t, us, "sub", "acct-1")
+				wantField(t, us, "region_hint", "acct-1")
 				wantField(t, us, "future", map[string]any{"x": float64(1)})
 			},
 		},
@@ -59,7 +59,7 @@ func TestUnknownFields_SurviveLoadModifySave(t *testing.T) {
 				wantField(t, us, "keychain_service", "kc:us2")
 				wantField(t, us, "provider_id", "github:583231")
 				wantField(t, us, "handle", nil)
-				wantField(t, us, "sub", "acct-1")
+				wantField(t, us, "region_hint", "acct-1")
 			},
 		},
 		{
@@ -67,7 +67,7 @@ func TestUnknownFields_SurviveLoadModifySave(t *testing.T) {
 			mutate: func(f *contexts.File) { f.Delete("eu") },
 			check: func(t *testing.T, doc map[string]any) {
 				t.Helper()
-				wantField(t, contextByName(t, doc, "us"), "sub", "acct-1")
+				wantField(t, contextByName(t, doc, "us"), "region_hint", "acct-1")
 			},
 		},
 	} {
@@ -146,10 +146,10 @@ func TestUnknownFields_KnownFieldsAreWrittenOnce(t *testing.T) {
 func TestUnknownFields_UpsertKeepsNewValue(t *testing.T) {
 	t.Parallel()
 	var old, replacement contexts.Context
-	if err := json.Unmarshal([]byte(`{"name":"a","sub":"old","only_old":1}`), &old); err != nil {
+	if err := json.Unmarshal([]byte(`{"name":"a","region_hint":"old","only_old":1}`), &old); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal([]byte(`{"name":"a","sub":"new"}`), &replacement); err != nil {
+	if err := json.Unmarshal([]byte(`{"name":"a","region_hint":"new"}`), &replacement); err != nil {
 		t.Fatal(err)
 	}
 	f := &contexts.File{Contexts: []*contexts.Context{&old}}
@@ -159,7 +159,7 @@ func TestUnknownFields_UpsertKeepsNewValue(t *testing.T) {
 	if err := json.Unmarshal([]byte(mustJSON(t, f.Find("a"))), &doc); err != nil {
 		t.Fatal(err)
 	}
-	wantField(t, doc, "sub", "new")
+	wantField(t, doc, "region_hint", "new")
 	wantField(t, doc, "only_old", float64(1))
 }
 

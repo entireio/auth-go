@@ -65,7 +65,10 @@
   `handle`: `Context.KeychainAccount` falls back to it, and
   `MigrateLegacyHandles` moves each such login to its provider ID once,
   holding its login server's refresh lock and the file lock, with the caller
-  copying and then retiring the keychain entries.
+  copying and then retiring the keychain entries. It also fills in `Sub`, the
+  Entire account ID, from the stored token. `File.FindAccount` finds a login
+  for the same account whichever provider it used, and `File.NameFor` picks a
+  login's name: its existing context's, else `<handle>@<login server host>`.
 - `tokenmanager.AcquireRefreshLock` takes the cross-process lock a `Manager`
   with the same `LockDir`, `ClientID` and issuer holds while it refreshes, so
   other code can rewrite that credential without racing a refresh.

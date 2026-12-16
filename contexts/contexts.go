@@ -37,6 +37,10 @@ type Context struct {
 	// "github:583231", "google:101827…" or "workos:user_01J8…". It is also the
 	// keychain account the login's tokens are stored under.
 	ProviderID string `json:"provider_id,omitempty"`
+	// Sub is the Entire account ID, the login token's sub claim. One account
+	// can sign in through several providers, so several provider IDs can share
+	// a Sub; see FindAccount.
+	Sub string `json:"sub,omitempty"`
 	// LegacyHandle is the "handle" that releases before ProviderID keyed the
 	// keychain by. Only entries without a ProviderID keep it; see
 	// MigrateLegacyHandles.

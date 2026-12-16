@@ -11,6 +11,7 @@ import (
 
 	"github.com/entireio/auth-go/contexts"
 	"github.com/entireio/auth-go/tokenmanager"
+	"github.com/entireio/auth-go/tokens"
 )
 
 const testClientID = "entire-cli"
@@ -21,9 +22,29 @@ const legacyFile = `{
     {"name": "gh", "core_url": "https://us.example", "handle": "octocat", "keychain_service": "kc:gh"},
     {"name": "goog", "core_url": "https://au.example", "handle": "google-1018", "keychain_service": "kc:goog"},
     {"name": "gone", "core_url": "https://eu.example", "handle": "ghost", "keychain_service": "kc:gone"},
-    {"name": "done", "core_url": "https://us.example", "provider_id": "workos:user_01J8", "keychain_service": "kc:done"}
+    {"name": "done", "core_url": "https://us.example", "provider_id": "workos:user_01J8", "sub": "acct-2", "keychain_service": "kc:done"}
   ]
 }`
+
+var storedClaims = map[string]*tokens.UnverifiedClaims{
+	"octocat":     {Subject: "acct-1", Handle: "octocat", Provider: "github", ProviderUserID: "583231"},
+	"google-1018": {Subject: "acct-1", Handle: "google-1018", Provider: "google", ProviderUserID: "1018"},
+}
+
+func claimsByHandle(c *contexts.Context) (*tokens.UnverifiedClaims, error) {
+	return storedClaims[c.LegacyHandle], nil
+}
+
+func migration(t *testing.T) contexts.HandleMigration {
+	t.Helper()
+	return contexts.HandleMigration{
+		ClientID: testClientID,
+		LockDir:  t.TempDir(),
+		Claims:   claimsByHandle,
+		Copy:     func(*contexts.Context, string) error { return nil },
+		Retire:   func(*contexts.Context, string) error { return nil },
+	}
+}
 
 func TestMigrateLegacyHandles(t *testing.T) {
 	t.Parallel()
@@ -31,28 +52,23 @@ func TestMigrateLegacyHandles(t *testing.T) {
 	writeRaw(t, dir, legacyFile)
 	path := filepath.Join(dir, contexts.FileName)
 
-	ids := map[string]string{"octocat": "github:583231", "google-1018": "google:1018"}
-	var copied []string
-	var retired []string
-	err := contexts.MigrateLegacyHandles(t.Context(), dir, contexts.HandleMigration{
-		ClientID: testClientID,
-		LockDir:  t.TempDir(),
-		Copy: func(c *contexts.Context) (string, error) {
-			copied = append(copied, c.Name)
-			return ids[c.LegacyHandle], nil
-		},
-		Retire: func(c *contexts.Context, legacyHandle string) error {
-			if raw := readRaw(t, path); !strings.Contains(raw, `"provider_id": "`+c.ProviderID+`"`) {
-				t.Errorf("Retire(%q) ran before contexts.json named %s:\n%s", c.Name, c.ProviderID, raw)
-			}
-			retired = append(retired, c.Name+"="+legacyHandle)
-			return nil
-		},
-	})
-	if err != nil {
+	var copied, retired []string
+	m := migration(t)
+	m.Copy = func(c *contexts.Context, providerID string) error {
+		copied = append(copied, c.Name+"="+providerID)
+		return nil
+	}
+	m.Retire = func(c *contexts.Context, legacyHandle string) error {
+		if raw := readRaw(t, path); !strings.Contains(raw, `"provider_id": "`+c.ProviderID+`"`) {
+			t.Errorf("Retire(%q) ran before contexts.json named %s:\n%s", c.Name, c.ProviderID, raw)
+		}
+		retired = append(retired, c.Name+"="+legacyHandle)
+		return nil
+	}
+	if err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
 		t.Fatalf("MigrateLegacyHandles: %v", err)
 	}
-	if want := []string{"gh", "goog", "gone"}; !slices.Equal(copied, want) {
+	if want := []string{"gh=github:583231", "goog=google:1018"}; !slices.Equal(copied, want) {
 		t.Errorf("Copy ran for %v, want %v", copied, want)
 	}
 	if want := []string{"gh=octocat", "goog=google-1018"}; !slices.Equal(retired, want) {
@@ -61,10 +77,10 @@ func TestMigrateLegacyHandles(t *testing.T) {
 
 	doc := readDoc(t, dir)
 	for name, want := range map[string]map[string]any{
-		"gh":   {"provider_id": "github:583231", "handle": nil},
-		"goog": {"provider_id": "google:1018", "handle": nil},
-		"gone": {"provider_id": nil, "handle": "ghost"},
-		"done": {"provider_id": "workos:user_01J8", "handle": nil},
+		"gh":   {"provider_id": "github:583231", "sub": "acct-1", "handle": nil},
+		"goog": {"provider_id": "google:1018", "sub": "acct-1", "handle": nil},
+		"gone": {"provider_id": nil, "sub": nil, "handle": "ghost"},
+		"done": {"provider_id": "workos:user_01J8", "sub": "acct-2", "handle": nil},
 	} {
 		c := contextByName(t, doc, name)
 		for k, v := range want {
@@ -77,26 +93,19 @@ func TestMigrateLegacyHandles_MigratesOnce(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeRaw(t, dir, legacyFile)
-	calls := 0
-	m := contexts.HandleMigration{
-		ClientID: testClientID,
-		LockDir:  t.TempDir(),
-		Copy: func(c *contexts.Context) (string, error) {
-			calls++
-			if c.Name == "gone" {
-				return "", nil
-			}
-			return "github:" + c.Name, nil
-		},
-		Retire: func(*contexts.Context, string) error { return nil },
+	var asked []string
+	m := migration(t)
+	m.Claims = func(c *contexts.Context) (*tokens.UnverifiedClaims, error) {
+		asked = append(asked, c.Name)
+		return claimsByHandle(c)
 	}
 	for range 2 {
 		if err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
 			t.Fatalf("MigrateLegacyHandles: %v", err)
 		}
 	}
-	if calls != 4 {
-		t.Errorf("Copy ran %d times, want 4: gh, goog and gone, then only the declined gone", calls)
+	if want := []string{"gh", "goog", "gone", "gone"}; !slices.Equal(asked, want) {
+		t.Errorf("Claims ran for %v, want %v: only the unmigrated gone is retried", asked, want)
 	}
 }
 
@@ -104,68 +113,80 @@ func TestMigrateLegacyHandles_ErrorsSkipOnlyTheirContext(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeRaw(t, dir, legacyFile)
-	errCopy := errors.New("keychain locked")
+	errClaims := errors.New("keychain locked")
+	errCopy := errors.New("keychain full")
 	errRetire := errors.New("keychain busy")
-	err := contexts.MigrateLegacyHandles(t.Context(), dir, contexts.HandleMigration{
-		ClientID: testClientID,
-		LockDir:  t.TempDir(),
-		Copy: func(c *contexts.Context) (string, error) {
-			if c.Name == "gh" {
-				return "", errCopy
-			}
-			return "google:" + c.Name, nil
-		},
-		Retire: func(c *contexts.Context, _ string) error {
-			if c.Name == "goog" {
-				return errRetire
-			}
-			return nil
-		},
-	})
-	if !errors.Is(err, errCopy) || !errors.Is(err, errRetire) {
-		t.Fatalf("MigrateLegacyHandles = %v, want both %v and %v", err, errCopy, errRetire)
+	m := migration(t)
+	m.Claims = func(c *contexts.Context) (*tokens.UnverifiedClaims, error) {
+		if c.Name == "gh" {
+			return nil, errClaims
+		}
+		return &tokens.UnverifiedClaims{Subject: "acct-" + c.Name, Provider: "google", ProviderUserID: c.Name}, nil
+	}
+	m.Copy = func(c *contexts.Context, _ string) error {
+		if c.Name == "gone" {
+			return errCopy
+		}
+		return nil
+	}
+	m.Retire = func(*contexts.Context, string) error { return errRetire }
+	err := contexts.MigrateLegacyHandles(t.Context(), dir, m)
+	for _, want := range []error{errClaims, errCopy, errRetire} {
+		if !errors.Is(err, want) {
+			t.Errorf("MigrateLegacyHandles = %v, want it to include %v", err, want)
+		}
 	}
 	doc := readDoc(t, dir)
 	wantField(t, contextByName(t, doc, "gh"), "handle", "octocat")
 	wantField(t, contextByName(t, doc, "goog"), "provider_id", "google:goog")
-	wantField(t, contextByName(t, doc, "gone"), "provider_id", "google:gone")
+	wantField(t, contextByName(t, doc, "gone"), "handle", "ghost")
 }
 
 func TestMigrateLegacyHandles_NothingToMigrateLeavesFileAlone(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	writeRaw(t, dir, legacyFile)
-	path := filepath.Join(dir, contexts.FileName)
-	before := readRaw(t, path)
-	err := contexts.MigrateLegacyHandles(t.Context(), dir, contexts.HandleMigration{
-		ClientID: testClientID,
-		LockDir:  t.TempDir(),
-		Copy:     func(*contexts.Context) (string, error) { return "", nil },
-		Retire:   func(*contexts.Context, string) error { t.Error("Retire called"); return nil },
-	})
-	if err != nil {
-		t.Fatalf("MigrateLegacyHandles: %v", err)
-	}
-	if after := readRaw(t, path); after != before {
-		t.Errorf("file rewritten\nbefore: %s\nafter:  %s", before, after)
+	for _, tc := range []struct {
+		name   string
+		claims *tokens.UnverifiedClaims
+	}{
+		{"no stored token", nil},
+		{"token without provider claims", &tokens.UnverifiedClaims{Subject: "acct-1", Handle: "octocat"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeRaw(t, dir, legacyFile)
+			path := filepath.Join(dir, contexts.FileName)
+			before := readRaw(t, path)
+			m := migration(t)
+			m.Claims = func(*contexts.Context) (*tokens.UnverifiedClaims, error) { return tc.claims, nil }
+			m.Copy = func(*contexts.Context, string) error { t.Error("Copy called"); return nil }
+			m.Retire = func(*contexts.Context, string) error { t.Error("Retire called"); return nil }
+			if err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
+				t.Fatalf("MigrateLegacyHandles: %v", err)
+			}
+			if after := readRaw(t, path); after != before {
+				t.Errorf("file rewritten\nbefore: %s\nafter:  %s", before, after)
+			}
+		})
 	}
 }
 
 func TestMigrateLegacyHandles_RequiresClientIDAndFuncs(t *testing.T) {
 	t.Parallel()
-	copyFn := func(*contexts.Context) (string, error) { return "", nil }
-	retireFn := func(*contexts.Context, string) error { return nil }
 	for _, tc := range []struct {
-		name string
-		m    contexts.HandleMigration
+		name  string
+		spoil func(*contexts.HandleMigration)
 	}{
-		{"no client ID", contexts.HandleMigration{Copy: copyFn, Retire: retireFn}},
-		{"no Copy", contexts.HandleMigration{ClientID: testClientID, Retire: retireFn}},
-		{"no Retire", contexts.HandleMigration{ClientID: testClientID, Copy: copyFn}},
+		{"no client ID", func(m *contexts.HandleMigration) { m.ClientID = "" }},
+		{"no Claims", func(m *contexts.HandleMigration) { m.Claims = nil }},
+		{"no Copy", func(m *contexts.HandleMigration) { m.Copy = nil }},
+		{"no Retire", func(m *contexts.HandleMigration) { m.Retire = nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := contexts.MigrateLegacyHandles(t.Context(), t.TempDir(), tc.m); err == nil {
+			m := migration(t)
+			tc.spoil(&m)
+			if err := contexts.MigrateLegacyHandles(t.Context(), t.TempDir(), m); err == nil {
 				t.Fatal("MigrateLegacyHandles = nil error")
 			}
 		})
@@ -176,8 +197,8 @@ func TestMigrateLegacyHandles_WaitsForTheRefreshLock(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeRaw(t, dir, legacyFile)
-	lockDir := t.TempDir()
-	release, err := tokenmanager.AcquireRefreshLock(t.Context(), lockDir, testClientID, "https://US.example/")
+	m := migration(t)
+	release, err := tokenmanager.AcquireRefreshLock(t.Context(), m.LockDir, testClientID, "https://US.example/")
 	if err != nil {
 		t.Fatalf("AcquireRefreshLock: %v", err)
 	}
@@ -185,25 +206,21 @@ func TestMigrateLegacyHandles_WaitsForTheRefreshLock(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	var copied []string
-	err = contexts.MigrateLegacyHandles(ctx, dir, contexts.HandleMigration{
-		ClientID: testClientID,
-		LockDir:  lockDir,
-		Copy: func(c *contexts.Context) (string, error) {
-			copied = append(copied, c.Name)
-			return "google:" + c.Name, nil
-		},
-		Retire: func(*contexts.Context, string) error { return nil },
-	})
+	var asked []string
+	m.Claims = func(c *contexts.Context) (*tokens.UnverifiedClaims, error) {
+		asked = append(asked, c.Name)
+		return claimsByHandle(c)
+	}
+	err = contexts.MigrateLegacyHandles(ctx, dir, m)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("MigrateLegacyHandles = %v, want the us.example lock to time out", err)
 	}
-	if want := []string{"goog", "gone"}; !slices.Equal(copied, want) {
-		t.Errorf("Copy ran for %v, want %v: gh's login server was locked", copied, want)
+	if want := []string{"goog", "gone"}; !slices.Equal(asked, want) {
+		t.Errorf("Claims ran for %v, want %v: gh's login server was locked", asked, want)
 	}
 	doc := readDoc(t, dir)
 	wantField(t, contextByName(t, doc, "gh"), "handle", "octocat")
-	wantField(t, contextByName(t, doc, "goog"), "provider_id", "google:goog")
+	wantField(t, contextByName(t, doc, "goog"), "provider_id", "google:1018")
 }
 
 func TestKeychainAccount(t *testing.T) {
