@@ -59,6 +59,15 @@
   newer one's fields. The file is written 0600 by atomic temp+rename in a
   0700 directory under an advisory lock; a symlinked or non-regular
   `contexts.json` and a relative config directory are refused.
+  A context names its account by `ProviderID` (`provider_id`,
+  `"<provider>:<provider_user_id>"`, such as `github:583231`), which is also
+  its keychain account. Entries written by older releases carry only a
+  `handle`: `Context.KeychainAccount` falls back to it, and
+  `MigrateLegacyHandles` moves each such login to its provider ID once, under
+  the file lock, with the caller copying and then retiring the keychain
+  entries.
+- `tokens.UnverifiedClaims` gains `Provider` and `ProviderUserID`, and
+  `ProviderID()` joins them as `"<provider>:<provider_user_id>"`.
 - New `crossjuris` package: an `http.RoundTripper` that follows
   entire-core's cross-jurisdiction `421 Misdirected Request` to the
   `home_core_url` in its body, once, replaying the buffered request body.

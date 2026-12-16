@@ -105,13 +105,15 @@ func (t TokenSet) ShouldRefresh(now time.Time, skew time.Duration) bool {
 // (which issuer, which audience) and UX (display the principal
 // handle) — never as a security boundary.
 type UnverifiedClaims struct {
-	Issuer    string
-	Subject   string
-	Audience  []string
-	Handle    string
-	ExpiresAt time.Time
-	IssuedAt  time.Time
-	NotBefore time.Time
+	Issuer   string
+	Subject  string
+	Audience []string
+	Handle   string
+	Provider       string
+	ProviderUserID string
+	ExpiresAt      time.Time
+	IssuedAt       time.Time
+	NotBefore      time.Time
 }
 
 // ErrMalformedJWT is returned by ParseClaims when the input is not a
@@ -179,22 +181,26 @@ func ParseClaims(jwt string) (*UnverifiedClaims, error) {
 	}
 
 	var raw struct {
-		Iss    string          `json:"iss"`
-		Sub    string          `json:"sub"`
-		Aud    json.RawMessage `json:"aud"`
-		Exp    int64           `json:"exp"`
-		Iat    int64           `json:"iat"`
-		Nbf    int64           `json:"nbf"`
-		Handle string          `json:"handle"`
+		Iss            string          `json:"iss"`
+		Sub            string          `json:"sub"`
+		Aud            json.RawMessage `json:"aud"`
+		Exp            int64           `json:"exp"`
+		Iat            int64           `json:"iat"`
+		Nbf            int64           `json:"nbf"`
+		Handle         string          `json:"handle"`
+		Provider       string          `json:"provider"`
+		ProviderUserID string          `json:"provider_user_id"`
 	}
 	if err := json.Unmarshal(payload, &raw); err != nil {
 		return nil, fmt.Errorf("%w: parse payload: %w", ErrMalformedJWT, err)
 	}
 
 	c := &UnverifiedClaims{
-		Issuer:  raw.Iss,
-		Subject: raw.Sub,
-		Handle:  raw.Handle,
+		Issuer:         raw.Iss,
+		Subject:        raw.Sub,
+		Handle:         raw.Handle,
+		Provider:       raw.Provider,
+		ProviderUserID: raw.ProviderUserID,
 	}
 
 	if raw.Exp != 0 {
@@ -236,4 +242,15 @@ func decodeAudience(raw json.RawMessage) ([]string, error) {
 	}
 
 	return nil, fmt.Errorf("%w: aud claim is neither a string nor a string array", ErrMalformedJWT)
+}
+
+// ProviderID is "<provider>:<provider_user_id>", such as "github:583231" or
+// "google:101827…": the one string that identifies the identity-provider
+// account, since a provider_user_id alone can collide across providers. It is
+// "" when either claim is missing.
+func (c UnverifiedClaims) ProviderID() string {
+	if c.Provider == "" || c.ProviderUserID == "" {
+		return ""
+	}
+	return c.Provider + ":" + c.ProviderUserID
 }

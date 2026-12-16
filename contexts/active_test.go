@@ -17,8 +17,8 @@ func storeFile() *contexts.File {
 	return &contexts.File{
 		CurrentContext: ctxProd,
 		Contexts: []*contexts.Context{
-			{Name: ctxProd, CoreURL: "https://core.example", Handle: "me", KeychainService: "kc:prod"},
-			{Name: ctxStaging, CoreURL: "https://staging.example", Handle: "me", KeychainService: "kc:staging"},
+			{Name: ctxProd, CoreURL: "https://core.example", ProviderID: "github:1", KeychainService: "kc:prod"},
+			{Name: ctxStaging, CoreURL: "https://staging.example", ProviderID: "github:1", KeychainService: "kc:staging"},
 		},
 	}
 }

@@ -57,8 +57,8 @@ func TestSaveLoad_RoundTrip(t *testing.T) {
 	want := &contexts.File{
 		CurrentContext: "eu-paul",
 		Contexts: []*contexts.Context{
-			{Name: "eu-paul", CoreURL: "https://eu.example", Handle: "paul", KeychainService: "entire-core:eu-paul", JurisdictionAudiences: []string{"https://eu.example"}},
-			{Name: "us-superadmin", CoreURL: "https://us.example", Handle: "superadmin", KeychainService: "entire-core:us-superadmin"},
+			{Name: "eu-paul", CoreURL: "https://eu.example", ProviderID: "github:583231", KeychainService: "entire-core:eu-paul", JurisdictionAudiences: []string{"https://eu.example"}},
+			{Name: "us-superadmin", CoreURL: "https://us.example", ProviderID: "google:1018", KeychainService: "entire-core:us-superadmin"},
 		},
 	}
 	if err := contexts.Save(dir, want); err != nil {
@@ -240,12 +240,12 @@ func TestLoad_DropsNilAndNamelessEntries(t *testing.T) {
 func TestUpsert(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name        string
-		start       *contexts.File
-		upserts     []*contexts.Context
-		wantNames   []string
-		wantCurrent string
-		wantHandle  map[string]string
+		name         string
+		start        *contexts.File
+		upserts      []*contexts.Context
+		wantNames    []string
+		wantCurrent  string
+		wantProvider map[string]string
 	}{
 		{
 			name:        "first add becomes current",
@@ -262,25 +262,25 @@ func TestUpsert(t *testing.T) {
 			wantCurrent: "first",
 		},
 		{
-			name:        "replaces by name in place",
-			start:       &contexts.File{CurrentContext: "a", Contexts: []*contexts.Context{{Name: "a"}, {Name: "x", Handle: "old"}, {Name: "b"}}},
-			upserts:     []*contexts.Context{{Name: "x", Handle: "new"}},
-			wantNames:   []string{"a", "x", "b"},
-			wantCurrent: "a",
-			wantHandle:  map[string]string{"x": "new"},
+			name:         "replaces by name in place",
+			start:        &contexts.File{CurrentContext: "a", Contexts: []*contexts.Context{{Name: "a"}, {Name: "x", ProviderID: "github:1"}, {Name: "b"}}},
+			upserts:      []*contexts.Context{{Name: "x", ProviderID: "github:2"}},
+			wantNames:    []string{"a", "x", "b"},
+			wantCurrent:  "a",
+			wantProvider: map[string]string{"x": "github:2"},
 		},
 		{
-			name:        "skips nil entries",
-			start:       &contexts.File{Contexts: []*contexts.Context{nil, {Name: "x", Handle: "old"}, nil}},
-			upserts:     []*contexts.Context{{Name: "x", Handle: "new"}, {Name: "y"}},
-			wantNames:   []string{"x", "y"},
-			wantCurrent: "x",
-			wantHandle:  map[string]string{"x": "new"},
+			name:         "skips nil entries",
+			start:        &contexts.File{Contexts: []*contexts.Context{nil, {Name: "x", ProviderID: "github:1"}, nil}},
+			upserts:      []*contexts.Context{{Name: "x", ProviderID: "github:2"}, {Name: "y"}},
+			wantNames:    []string{"x", "y"},
+			wantCurrent:  "x",
+			wantProvider: map[string]string{"x": "github:2"},
 		},
 		{
 			name:        "ignores nil and nameless",
 			start:       &contexts.File{},
-			upserts:     []*contexts.Context{nil, {Handle: "anon"}},
+			upserts:     []*contexts.Context{nil, {ProviderID: "github:3"}},
 			wantNames:   []string{},
 			wantCurrent: "",
 		},
@@ -297,9 +297,9 @@ func TestUpsert(t *testing.T) {
 			if f.CurrentContext != tc.wantCurrent {
 				t.Errorf("CurrentContext = %q, want %q", f.CurrentContext, tc.wantCurrent)
 			}
-			for name, handle := range tc.wantHandle {
-				if c := f.Find(name); c == nil || c.Handle != handle {
-					t.Errorf("Find(%q) = %+v, want handle %q", name, c, handle)
+			for name, id := range tc.wantProvider {
+				if c := f.Find(name); c == nil || c.ProviderID != id {
+					t.Errorf("Find(%q) = %+v, want provider ID %q", name, c, id)
 				}
 			}
 		})

@@ -1,7 +1,7 @@
 // Package contexts is the shared login-context store for the Entire CLIs.
 //
 // One file, contexts.json in the caller's config directory, holds a list of
-// named logins (login server, principal handle, keychain slot) and
+// named logins (login server, provider ID, keychain slot) and
 // current_context, the default login. Every CLI that reads or writes the file
 // goes through this package, so they agree on its semantics.
 //
@@ -32,8 +32,15 @@ type Context struct {
 	Name string `json:"name"`
 	// CoreURL is the login server URL, taken from the login token's iss claim.
 	CoreURL string `json:"core_url"`
-	// Handle is the principal handle the login authenticated as.
-	Handle string `json:"handle"`
+	// ProviderID is the identity-provider account the login authenticated as,
+	// "<provider>:<provider_user_id>" from the login token's claims, such as
+	// "github:583231", "google:101827…" or "workos:user_01J8…". It is also the
+	// keychain account the login's tokens are stored under.
+	ProviderID string `json:"provider_id,omitempty"`
+	// LegacyHandle is the "handle" that releases before ProviderID keyed the
+	// keychain by. Only entries without a ProviderID keep it; see
+	// MigrateLegacyHandles.
+	LegacyHandle string `json:"handle,omitempty"`
 	// KeychainService is the OS-keyring slot holding the access token; the
 	// refresh token lives at KeychainService+":refresh".
 	KeychainService string `json:"keychain_service"`

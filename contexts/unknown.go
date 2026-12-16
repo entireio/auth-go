@@ -57,12 +57,14 @@ func (c *Context) UnmarshalJSON(data []byte) error {
 	}
 	*c = Context(p)
 	c.extra = extra
+	c.dropMigratedHandle()
 	return nil
 }
 
 // MarshalJSON writes the modelled fields followed by any unknown fields read
 // by UnmarshalJSON.
 func (c Context) MarshalJSON() ([]byte, error) {
+	c.dropMigratedHandle()
 	known, err := json.Marshal(plainContext(c))
 	if err != nil {
 		return nil, err
