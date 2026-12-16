@@ -1,14 +1,19 @@
 package contexts_test
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/entireio/auth-go/contexts"
+	"github.com/entireio/auth-go/tokenmanager"
 )
+
+const testClientID = "entire-cli"
 
 const legacyFile = `{
   "current_context": "gh",
@@ -29,7 +34,9 @@ func TestMigrateLegacyHandles(t *testing.T) {
 	ids := map[string]string{"octocat": "github:583231", "google-1018": "google:1018"}
 	var copied []string
 	var retired []string
-	err := contexts.MigrateLegacyHandles(dir, contexts.HandleMigration{
+	err := contexts.MigrateLegacyHandles(t.Context(), dir, contexts.HandleMigration{
+		ClientID: testClientID,
+		LockDir:  t.TempDir(),
 		Copy: func(c *contexts.Context) (string, error) {
 			copied = append(copied, c.Name)
 			return ids[c.LegacyHandle], nil
@@ -72,6 +79,8 @@ func TestMigrateLegacyHandles_MigratesOnce(t *testing.T) {
 	writeRaw(t, dir, legacyFile)
 	calls := 0
 	m := contexts.HandleMigration{
+		ClientID: testClientID,
+		LockDir:  t.TempDir(),
 		Copy: func(c *contexts.Context) (string, error) {
 			calls++
 			if c.Name == "gone" {
@@ -82,7 +91,7 @@ func TestMigrateLegacyHandles_MigratesOnce(t *testing.T) {
 		Retire: func(*contexts.Context, string) error { return nil },
 	}
 	for range 2 {
-		if err := contexts.MigrateLegacyHandles(dir, m); err != nil {
+		if err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
 			t.Fatalf("MigrateLegacyHandles: %v", err)
 		}
 	}
@@ -97,7 +106,9 @@ func TestMigrateLegacyHandles_ErrorsSkipOnlyTheirContext(t *testing.T) {
 	writeRaw(t, dir, legacyFile)
 	errCopy := errors.New("keychain locked")
 	errRetire := errors.New("keychain busy")
-	err := contexts.MigrateLegacyHandles(dir, contexts.HandleMigration{
+	err := contexts.MigrateLegacyHandles(t.Context(), dir, contexts.HandleMigration{
+		ClientID: testClientID,
+		LockDir:  t.TempDir(),
 		Copy: func(c *contexts.Context) (string, error) {
 			if c.Name == "gh" {
 				return "", errCopy
@@ -126,9 +137,11 @@ func TestMigrateLegacyHandles_NothingToMigrateLeavesFileAlone(t *testing.T) {
 	writeRaw(t, dir, legacyFile)
 	path := filepath.Join(dir, contexts.FileName)
 	before := readRaw(t, path)
-	err := contexts.MigrateLegacyHandles(dir, contexts.HandleMigration{
-		Copy:   func(*contexts.Context) (string, error) { return "", nil },
-		Retire: func(*contexts.Context, string) error { t.Error("Retire called"); return nil },
+	err := contexts.MigrateLegacyHandles(t.Context(), dir, contexts.HandleMigration{
+		ClientID: testClientID,
+		LockDir:  t.TempDir(),
+		Copy:     func(*contexts.Context) (string, error) { return "", nil },
+		Retire:   func(*contexts.Context, string) error { t.Error("Retire called"); return nil },
 	})
 	if err != nil {
 		t.Fatalf("MigrateLegacyHandles: %v", err)
@@ -138,11 +151,59 @@ func TestMigrateLegacyHandles_NothingToMigrateLeavesFileAlone(t *testing.T) {
 	}
 }
 
-func TestMigrateLegacyHandles_RequiresBothFuncs(t *testing.T) {
+func TestMigrateLegacyHandles_RequiresClientIDAndFuncs(t *testing.T) {
 	t.Parallel()
-	if err := contexts.MigrateLegacyHandles(t.TempDir(), contexts.HandleMigration{}); err == nil {
-		t.Fatal("MigrateLegacyHandles with no funcs = nil error")
+	copyFn := func(*contexts.Context) (string, error) { return "", nil }
+	retireFn := func(*contexts.Context, string) error { return nil }
+	for _, tc := range []struct {
+		name string
+		m    contexts.HandleMigration
+	}{
+		{"no client ID", contexts.HandleMigration{Copy: copyFn, Retire: retireFn}},
+		{"no Copy", contexts.HandleMigration{ClientID: testClientID, Retire: retireFn}},
+		{"no Retire", contexts.HandleMigration{ClientID: testClientID, Copy: copyFn}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := contexts.MigrateLegacyHandles(t.Context(), t.TempDir(), tc.m); err == nil {
+				t.Fatal("MigrateLegacyHandles = nil error")
+			}
+		})
 	}
+}
+
+func TestMigrateLegacyHandles_WaitsForTheRefreshLock(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeRaw(t, dir, legacyFile)
+	lockDir := t.TempDir()
+	release, err := tokenmanager.AcquireRefreshLock(t.Context(), lockDir, testClientID, "https://US.example/")
+	if err != nil {
+		t.Fatalf("AcquireRefreshLock: %v", err)
+	}
+	defer release()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	var copied []string
+	err = contexts.MigrateLegacyHandles(ctx, dir, contexts.HandleMigration{
+		ClientID: testClientID,
+		LockDir:  lockDir,
+		Copy: func(c *contexts.Context) (string, error) {
+			copied = append(copied, c.Name)
+			return "google:" + c.Name, nil
+		},
+		Retire: func(*contexts.Context, string) error { return nil },
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("MigrateLegacyHandles = %v, want the us.example lock to time out", err)
+	}
+	if want := []string{"goog", "gone"}; !slices.Equal(copied, want) {
+		t.Errorf("Copy ran for %v, want %v: gh's login server was locked", copied, want)
+	}
+	doc := readDoc(t, dir)
+	wantField(t, contextByName(t, doc, "gh"), "handle", "octocat")
+	wantField(t, contextByName(t, doc, "goog"), "provider_id", "google:goog")
 }
 
 func TestKeychainAccount(t *testing.T) {

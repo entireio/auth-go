@@ -63,9 +63,12 @@
   `"<provider>:<provider_user_id>"`, such as `github:583231`), which is also
   its keychain account. Entries written by older releases carry only a
   `handle`: `Context.KeychainAccount` falls back to it, and
-  `MigrateLegacyHandles` moves each such login to its provider ID once, under
-  the file lock, with the caller copying and then retiring the keychain
-  entries.
+  `MigrateLegacyHandles` moves each such login to its provider ID once,
+  holding its login server's refresh lock and the file lock, with the caller
+  copying and then retiring the keychain entries.
+- `tokenmanager.AcquireRefreshLock` takes the cross-process lock a `Manager`
+  with the same `LockDir`, `ClientID` and issuer holds while it refreshes, so
+  other code can rewrite that credential without racing a refresh.
 - `tokens.UnverifiedClaims` gains `Provider` and `ProviderUserID`, and
   `ProviderID()` joins them as `"<provider>:<provider_user_id>"`.
 - New `crossjuris` package: an `http.RoundTripper` that follows

@@ -754,19 +754,43 @@ func (m *Manager) processLock() ProcessLock {
 		return *p
 	}
 	m.lockOnce.Do(func() {
-		dir := m.cfg.LockDir
-		if dir == "" {
-			if cache, err := os.UserCacheDir(); err == nil {
-				dir = filepath.Join(cache, "auth-go")
-			} else {
-				dir = filepath.Join(os.TempDir(), "auth-go")
-			}
-		}
-		sum := sha256.Sum256([]byte(m.cfg.ClientID + "\x00" + m.cfg.Issuer))
-		path := filepath.Join(dir, hex.EncodeToString(sum[:])+".lock")
+		path := refreshLockPath(m.cfg.LockDir, m.cfg.ClientID, m.cfg.Issuer)
 		m.defaultLock = &fileLockPath{path: path, lock: proclock.New(path)}
 	})
 	return m.defaultLock
+}
+
+// AcquireRefreshLock takes the cross-process lock that a Manager with the same
+// LockDir, ClientID and Issuer holds while it refreshes, saves or deletes its
+// credential, so a caller can rewrite that credential without racing a
+// refresh. It blocks until the lock is held or ctx is done, and returns an
+// idempotent release func. The lock is not reentrant: while holding it, don't
+// call a Manager for the same issuer in this process.
+func AcquireRefreshLock(ctx context.Context, lockDir, clientID, issuer string) (release func(), err error) {
+	if strings.TrimSpace(clientID) == "" {
+		return nil, errors.New("refresh lock: client ID is required")
+	}
+	normIssuer, err := oauthhttp.ValidateOriginURL(issuer, true, "issuer")
+	if err != nil {
+		return nil, fmt.Errorf("refresh lock: %w", err)
+	}
+	release, err = proclock.New(refreshLockPath(lockDir, clientID, normIssuer)).Acquire(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("refresh lock: %w", err)
+	}
+	return release, nil
+}
+
+func refreshLockPath(lockDir, clientID, issuer string) string {
+	if lockDir == "" {
+		if cache, err := os.UserCacheDir(); err == nil {
+			lockDir = filepath.Join(cache, "auth-go")
+		} else {
+			lockDir = filepath.Join(os.TempDir(), "auth-go")
+		}
+	}
+	sum := sha256.Sum256([]byte(clientID + "\x00" + issuer))
+	return filepath.Join(lockDir, hex.EncodeToString(sum[:])+".lock")
 }
 
 // runRefresh dispatches to the test override (if set) else a freshly built
