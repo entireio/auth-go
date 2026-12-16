@@ -105,10 +105,10 @@ func (t TokenSet) ShouldRefresh(now time.Time, skew time.Duration) bool {
 // (which issuer, which audience) and UX (display the principal
 // handle) — never as a security boundary.
 type UnverifiedClaims struct {
-	Issuer   string
-	Subject  string
-	Audience []string
-	Handle   string
+	Issuer         string
+	Subject        string
+	Audience       []string
+	Handle         string
 	Provider       string
 	ProviderUserID string
 	ExpiresAt      time.Time
