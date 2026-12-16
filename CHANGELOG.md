@@ -68,7 +68,8 @@
   removed and returned, so the caller can tell the user to log in again.
   `File.NameFor` names a login and returns the context it replaces: the
   existing context for the same account, whichever provider it used, else
-  `<handle>@<login server host>`.
+  `<label>@<login server host>`. The caller passes the label; an empty one
+  becomes `<provider>:<handle>`, or the account's `sub`.
 - `tokenmanager.AcquireRefreshLock` takes the cross-process lock a `Manager`
   with the same `LockDir`, `ClientID` and issuer holds while it refreshes, so
   other code can rewrite that credential without racing a refresh.
@@ -122,6 +123,8 @@ learn the region at runtime and send the token request there.
 - `deviceflow.Client.TokenBaseURL` — overrides `BaseURL` for the token
   endpoint only (`PollDeviceAuth` / `PollUntil`). Empty means "use BaseURL".
   Set it between `StartDeviceAuth` and the first poll.
+- `tokens.UnverifiedClaims.Provider` — the token's `provider` claim: the
+  identity provider the login signed in through, such as `github`.
 
 ### Changed
 

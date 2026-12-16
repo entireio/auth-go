@@ -11,20 +11,19 @@ import (
 // and the context it replaces, if any. A login for an account f already holds
 // keeps that context's name, whichever provider it signed in through; so does
 // one matching an unmigrated context's handle. Otherwise existing is nil and
-// the name is "<handle>@<login server host>", such as
-// octocat@us.auth.entire.io or google-1018…@us.auth.entire.io, with a numeric
-// suffix when a different login already holds it. The name isn't updated if
-// the handle later changes.
-func (f *File) NameFor(claims *tokens.UnverifiedClaims) (name string, existing *Context) {
+// the name is "<label>@<login server host>", with a numeric suffix when a
+// different login already holds it. An empty label becomes
+// "<provider>:<handle>", such as github:octocat, or the account's sub when the
+// claims lack either.
+func (f *File) NameFor(claims *tokens.UnverifiedClaims, label string) (name string, existing *Context) {
 	if claims == nil {
 		return "", nil
 	}
 	if c := f.findLogin(claims); c != nil {
 		return c.Name, c
 	}
-	label := claims.Handle
 	if label == "" {
-		label = claims.Subject
+		label = defaultLabel(claims)
 	}
 	host := claims.Issuer
 	if u, err := url.Parse(claims.Issuer); err == nil && u.Host != "" {
@@ -38,6 +37,17 @@ func (f *File) NameFor(claims *tokens.UnverifiedClaims) (name string, existing *
 		if candidate := fmt.Sprintf("%s-%d", name, i); f.Find(candidate) == nil {
 			return candidate, nil
 		}
+	}
+}
+
+func defaultLabel(claims *tokens.UnverifiedClaims) string {
+	switch {
+	case claims.Provider != "" && claims.Handle != "":
+		return claims.Provider + ":" + claims.Handle
+	case claims.Subject != "":
+		return claims.Subject
+	default:
+		return claims.Handle
 	}
 }
 
