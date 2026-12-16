@@ -20,9 +20,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
+	"github.com/entireio/auth-go/internal/oauthhttp"
 	"github.com/entireio/auth-go/internal/proclock"
 )
 
@@ -83,8 +83,12 @@ func FilePath(configDir string) (string, error) {
 // empty *File. Entries that are null or have no name are dropped, since
 // nothing can address them.
 func Load(configDir string) (*File, error) {
+	return load(context.Background(), configDir)
+}
+
+func load(ctx context.Context, configDir string) (*File, error) {
 	var f *File
-	err := withLock(configDir, func() error {
+	err := withLock(ctx, configDir, func() error {
 		var err error
 		f, err = read(configDir)
 		return err
@@ -95,7 +99,7 @@ func Load(configDir string) (*File, error) {
 // Save writes f to contexts.json under configDir. Prefer Modify for any
 // read-modify-write: Load followed by Save races concurrent writers.
 func Save(configDir string, f *File) error {
-	return withLock(configDir, func() error {
+	return withLock(context.Background(), configDir, func() error {
 		return write(configDir, f)
 	})
 }
@@ -104,7 +108,7 @@ func Save(configDir string, f *File) error {
 // lock. When fn reports changed=false or returns an error the file is left
 // untouched.
 func Modify(configDir string, fn func(*File) (changed bool, err error)) error {
-	return withLock(configDir, func() error {
+	return withLock(context.Background(), configDir, func() error {
 		f, err := read(configDir)
 		if err != nil {
 			return err
@@ -117,12 +121,12 @@ func Modify(configDir string, fn func(*File) (changed bool, err error)) error {
 	})
 }
 
-func withLock(configDir string, fn func() error) error {
+func withLock(ctx context.Context, configDir string, fn func() error) error {
 	path, err := FilePath(configDir)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), lockTimeout)
+	ctx, cancel := context.WithTimeout(ctx, lockTimeout)
 	defer cancel()
 	release, err := proclock.New(path + ".lock").Acquire(ctx)
 	if err != nil {
@@ -174,16 +178,17 @@ func (f *File) Find(name string) *Context {
 	return nil
 }
 
-// ContextsForIssuer returns every context whose CoreURL equals issuer,
-// ignoring trailing slashes, in on-disk order.
+// ContextsForIssuer returns every context whose CoreURL is the same login
+// server as issuer, ignoring case, a default port and trailing slashes, in
+// on-disk order.
 func (f *File) ContextsForIssuer(issuer string) []*Context {
 	if f == nil {
 		return nil
 	}
-	want := strings.TrimRight(issuer, "/")
+	want := oauthhttp.NormalizeOriginURL(issuer)
 	var out []*Context
 	for _, c := range f.Contexts {
-		if c != nil && strings.TrimRight(c.CoreURL, "/") == want {
+		if c != nil && oauthhttp.NormalizeOriginURL(c.CoreURL) == want {
 			out = append(out, c)
 		}
 	}

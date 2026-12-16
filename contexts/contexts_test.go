@@ -353,6 +353,7 @@ func TestContextsForIssuer(t *testing.T) {
 	}{
 		{"https://us.example", []string{"a", "c"}},
 		{"https://us.example/", []string{"a", "c"}},
+		{"HTTPS://US.example:443", []string{"a", "c"}},
 		{"https://eu.example", []string{"b"}},
 		{"https://nowhere.example", nil},
 	} {

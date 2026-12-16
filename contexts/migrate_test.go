@@ -54,27 +54,37 @@ func TestMigrateLegacyHandles(t *testing.T) {
 		return subByHandle(c)
 	}
 	m.Retire = func(c *contexts.Context, legacyHandle string) error {
-		if raw := readRaw(t, path); !strings.Contains(raw, `"sub": "`+c.Sub+`"`) {
+		raw := readRaw(t, path)
+		if c.Sub != "" && !strings.Contains(raw, `"sub": "`+c.Sub+`"`) {
 			t.Errorf("Retire(%q) ran before contexts.json named %s:\n%s", c.Name, c.Sub, raw)
+		}
+		if c.Sub == "" && strings.Contains(raw, `"name": "`+c.Name+`"`) {
+			t.Errorf("Retire(%q) ran before contexts.json dropped it:\n%s", c.Name, raw)
 		}
 		retired = append(retired, c.Name+"="+legacyHandle)
 		return nil
 	}
-	if err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
+	removed, err := contexts.MigrateLegacyHandles(t.Context(), dir, m)
+	if err != nil {
 		t.Fatalf("MigrateLegacyHandles: %v", err)
 	}
 	if want := []string{"gh", "goog", "gone"}; !slices.Equal(copied, want) {
 		t.Errorf("Copy ran for %v, want %v", copied, want)
 	}
-	if want := []string{"gh=octocat", "goog=google-1018"}; !slices.Equal(retired, want) {
+	if want := []string{"gh=octocat", "goog=google-1018", "gone=ghost"}; !slices.Equal(retired, want) {
 		t.Errorf("Retire ran for %v, want %v", retired, want)
+	}
+	if got := contextNames(removed); !slices.Equal(got, []string{"gone"}) {
+		t.Errorf("removed %v, want [gone]", got)
 	}
 
 	doc := readDoc(t, dir)
+	if got := docNames(doc); !slices.Equal(got, []string{"gh", "goog", "done"}) {
+		t.Errorf("contexts.json holds %v, want [gh goog done]", got)
+	}
 	for name, want := range map[string]map[string]any{
 		"gh":   {"sub": "acct-1", "handle": nil},
 		"goog": {"sub": "acct-3", "handle": nil},
-		"gone": {"sub": nil, "handle": "ghost"},
 		"done": {"sub": "acct-2", "handle": nil},
 	} {
 		c := contextByName(t, doc, name)
@@ -93,7 +103,7 @@ func TestMigrateLegacyHandles_DuplicatesBothMigrate(t *testing.T) {
   ]}`)
 	m := migration(t)
 	m.Copy = func(*contexts.Context) (string, error) { return "acct-1", nil }
-	if err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
+	if _, err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
 		t.Fatalf("MigrateLegacyHandles: %v", err)
 	}
 	doc := readDoc(t, dir)
@@ -113,12 +123,12 @@ func TestMigrateLegacyHandles_MigratesOnce(t *testing.T) {
 		return subByHandle(c)
 	}
 	for range 2 {
-		if err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
+		if _, err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
 			t.Fatalf("MigrateLegacyHandles: %v", err)
 		}
 	}
-	if want := []string{"gh", "goog", "gone", "gone"}; !slices.Equal(asked, want) {
-		t.Errorf("Copy ran for %v, want %v: only the unmigrated gone is retried", asked, want)
+	if want := []string{"gh", "goog", "gone"}; !slices.Equal(asked, want) {
+		t.Errorf("Copy ran for %v, want %v: nothing is left for the second run", asked, want)
 	}
 }
 
@@ -136,7 +146,7 @@ func TestMigrateLegacyHandles_ErrorsSkipOnlyTheirContext(t *testing.T) {
 		return "acct-" + c.Name, nil
 	}
 	m.Retire = func(*contexts.Context, string) error { return errRetire }
-	err := contexts.MigrateLegacyHandles(t.Context(), dir, m)
+	_, err := contexts.MigrateLegacyHandles(t.Context(), dir, m)
 	for _, want := range []error{errCopy, errRetire} {
 		if !errors.Is(err, want) {
 			t.Errorf("MigrateLegacyHandles = %v, want it to include %v", err, want)
@@ -148,17 +158,22 @@ func TestMigrateLegacyHandles_ErrorsSkipOnlyTheirContext(t *testing.T) {
 	wantField(t, contextByName(t, doc, "gone"), "sub", "acct-gone")
 }
 
-func TestMigrateLegacyHandles_NothingToMigrateLeavesFileAlone(t *testing.T) {
+func TestMigrateLegacyHandles_FailedCopiesLeaveFileAlone(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	writeRaw(t, dir, legacyFile)
 	path := filepath.Join(dir, contexts.FileName)
 	before := readRaw(t, path)
+	errCopy := errors.New("keychain locked")
 	m := migration(t)
-	m.Copy = func(*contexts.Context) (string, error) { return "", nil }
+	m.Copy = func(*contexts.Context) (string, error) { return "", errCopy }
 	m.Retire = func(*contexts.Context, string) error { t.Error("Retire called"); return nil }
-	if err := contexts.MigrateLegacyHandles(t.Context(), dir, m); err != nil {
-		t.Fatalf("MigrateLegacyHandles: %v", err)
+	removed, err := contexts.MigrateLegacyHandles(t.Context(), dir, m)
+	if !errors.Is(err, errCopy) {
+		t.Fatalf("MigrateLegacyHandles = %v, want %v", err, errCopy)
+	}
+	if len(removed) != 0 {
+		t.Errorf("removed %v, want none", contextNames(removed))
 	}
 	if after := readRaw(t, path); after != before {
 		t.Errorf("file rewritten\nbefore: %s\nafter:  %s", before, after)
@@ -179,7 +194,7 @@ func TestMigrateLegacyHandles_RequiresClientIDAndFuncs(t *testing.T) {
 			t.Parallel()
 			m := migration(t)
 			tc.spoil(&m)
-			if err := contexts.MigrateLegacyHandles(t.Context(), t.TempDir(), m); err == nil {
+			if _, err := contexts.MigrateLegacyHandles(t.Context(), t.TempDir(), m); err == nil {
 				t.Fatal("MigrateLegacyHandles = nil error")
 			}
 		})
@@ -204,7 +219,7 @@ func TestMigrateLegacyHandles_WaitsForTheRefreshLock(t *testing.T) {
 		asked = append(asked, c.Name)
 		return subByHandle(c)
 	}
-	err = contexts.MigrateLegacyHandles(ctx, dir, m)
+	_, err = contexts.MigrateLegacyHandles(ctx, dir, m)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("MigrateLegacyHandles = %v, want the us.example lock to time out", err)
 	}
@@ -214,6 +229,49 @@ func TestMigrateLegacyHandles_WaitsForTheRefreshLock(t *testing.T) {
 	doc := readDoc(t, dir)
 	wantField(t, contextByName(t, doc, "gh"), "handle", "octocat")
 	wantField(t, contextByName(t, doc, "goog"), "sub", "acct-3")
+}
+
+func TestMigrateLegacyHandles_RemovingTheCurrentContextClearsIt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeRaw(t, dir, `{"current_context":"gone","contexts":[
+    {"name": "gone", "core_url": "https://us.example", "handle": "ghost", "keychain_service": "kc:us"}
+  ]}`)
+	m := migration(t)
+	removed, err := contexts.MigrateLegacyHandles(t.Context(), dir, m)
+	if err != nil {
+		t.Fatalf("MigrateLegacyHandles: %v", err)
+	}
+	if got := contextNames(removed); !slices.Equal(got, []string{"gone"}) {
+		t.Errorf("removed %v, want [gone]", got)
+	}
+	f, err := contexts.Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if f.CurrentContext != "" || len(f.Contexts) != 0 {
+		t.Errorf("Load = %+v, want an empty file", f)
+	}
+}
+
+func contextNames(cs []*contexts.Context) []string {
+	var out []string
+	for _, c := range cs {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+func docNames(doc map[string]any) []string {
+	var out []string
+	list, _ := doc["contexts"].([]any)
+	for _, item := range list {
+		if m, ok := item.(map[string]any); ok {
+			name, _ := m["name"].(string)
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func TestKeychainAccount(t *testing.T) {

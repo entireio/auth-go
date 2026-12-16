@@ -42,31 +42,36 @@ type HandleMigration struct {
 	LockDir  string
 	// Copy reads the access token stored for c, stores c's tokens under the
 	// keychain account named by its sub claim too, leaving the entries under
-	// c.LegacyHandle in place, and returns that sub. Returning "" leaves c as
-	// it is, for a login whose tokens are gone. Copy and Retire run under the
-	// refresh lock, so they must not use a tokenmanager.Manager for c's login
-	// server.
+	// c.LegacyHandle in place, and returns that sub. It returns "" only when
+	// c has no stored token: c is then removed from contexts.json. A keychain
+	// that can't be read is an error, which leaves c for the next call.
+	//
+	// Copy and Retire run under the refresh lock and the contexts.json lock,
+	// neither of which is reentrant: they must not use a tokenmanager.Manager
+	// for c's login server, or call Load, Save or Modify.
 	Copy func(c *Context) (sub string, err error)
-	// Retire deletes the entries c had under legacyHandle. It runs only once
+	// Retire deletes the entries c had under legacyHandle, for a migrated
+	// context and for one Copy found no token for. It runs only once
 	// contexts.json no longer refers to them.
 	Retire func(c *Context, legacyHandle string) error
 }
 
 // MigrateLegacyHandles gives every context that has only a LegacyHandle its
-// Sub. For each login server involved it takes the refresh lock, then the
-// contexts.json lock, and holds both while it copies each context's keychain
-// entries, rewrites the file without "handle", and retires the old entries. A
-// migrated context is never offered to m again, so each login migrates once;
-// one whose tokens are gone, or that fails, or whose login server's lock can't
-// be taken, is retried on the next call. Errors from individual contexts are
-// joined; the rest still migrate.
-func MigrateLegacyHandles(ctx context.Context, configDir string, m HandleMigration) error {
+// Sub, and removes those with no stored token, returning them so the caller
+// can tell the user to log in again. For each login server involved it takes
+// the refresh lock, then the contexts.json lock, and holds both while it
+// copies each context's keychain entries, rewrites the file, and retires the
+// old entries. A migrated context is never offered to m again, so each login
+// migrates once; one that fails, or whose login server's lock can't be taken
+// before ctx ends, is retried on the next call. Errors from individual
+// contexts are joined; the rest still migrate.
+func MigrateLegacyHandles(ctx context.Context, configDir string, m HandleMigration) (removed []*Context, err error) {
 	if m.Copy == nil || m.Retire == nil || m.ClientID == "" {
-		return errors.New("contexts: HandleMigration needs ClientID, Copy and Retire")
+		return nil, errors.New("contexts: HandleMigration needs ClientID, Copy and Retire")
 	}
-	f, err := Load(configDir)
+	f, err := load(ctx, configDir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var issuers []string
 	for _, c := range f.Contexts {
@@ -75,7 +80,7 @@ func MigrateLegacyHandles(ctx context.Context, configDir string, m HandleMigrati
 		}
 	}
 	if len(issuers) == 0 {
-		return nil
+		return nil, nil
 	}
 	slices.Sort(issuers)
 	var errs []error
@@ -90,21 +95,28 @@ func MigrateLegacyHandles(ctx context.Context, configDir string, m HandleMigrati
 		locked[issuer] = true
 	}
 	if len(locked) == 0 {
-		return errors.Join(errs...)
+		return nil, errors.Join(errs...)
 	}
-	err = withLock(configDir, func() error {
-		return migrateLocked(configDir, m, locked)
+	err = withLock(ctx, configDir, func() error {
+		var err error
+		removed, err = migrateLocked(configDir, m, locked)
+		return err
 	})
-	return errors.Join(append(errs, err)...)
+	return removed, errors.Join(append(errs, err)...)
 }
 
-func migrateLocked(configDir string, m HandleMigration, locked map[string]bool) error {
+type legacyEntry struct {
+	c      *Context
+	handle string
+}
+
+func migrateLocked(configDir string, m HandleMigration, locked map[string]bool) (removed []*Context, err error) {
 	f, err := read(configDir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var errs []error
-	retired := map[*Context]string{}
+	var retire []legacyEntry
 	for _, c := range f.Contexts {
 		if !c.needsMigration() || !locked[issuerKey(c)] {
 			continue
@@ -114,27 +126,29 @@ func migrateLocked(configDir string, m HandleMigration, locked map[string]bool) 
 			errs = append(errs, fmt.Errorf("migrate context %q: %w", c.Name, err))
 			continue
 		}
+		retire = append(retire, legacyEntry{c, c.LegacyHandle})
 		if sub == "" {
+			removed = append(removed, c)
 			continue
 		}
-		retired[c] = c.LegacyHandle
 		c.Sub = sub
 		c.LegacyHandle = ""
 	}
-	if len(retired) == 0 {
-		return errors.Join(errs...)
+	if len(retire) == 0 {
+		return nil, errors.Join(errs...)
+	}
+	for _, c := range removed {
+		f.Delete(c.Name)
 	}
 	if err := write(configDir, f); err != nil {
-		return errors.Join(append(errs, err)...)
+		return nil, errors.Join(append(errs, err)...)
 	}
-	for _, c := range f.Contexts {
-		if handle, ok := retired[c]; ok {
-			if err := m.Retire(c, handle); err != nil {
-				errs = append(errs, fmt.Errorf("retire legacy keychain entries of context %q: %w", c.Name, err))
-			}
+	for _, r := range retire {
+		if err := m.Retire(r.c, r.handle); err != nil {
+			errs = append(errs, fmt.Errorf("retire legacy keychain entries of context %q: %w", r.c.Name, err))
 		}
 	}
-	return errors.Join(errs...)
+	return removed, errors.Join(errs...)
 }
 
 func issuerKey(c *Context) string {

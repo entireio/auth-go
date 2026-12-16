@@ -21,52 +21,41 @@ func identityFile() *contexts.File {
 	}}
 }
 
-func TestFindAccount(t *testing.T) {
-	t.Parallel()
-	f := identityFile()
-	for _, tc := range []struct {
-		name, issuer, sub, want string
-	}{
-		{"first of several logins for one account", usIssuer, "acct-1", "us.auth.entire.io"},
-		{"issuer with a trailing slash", usIssuer + "/", "acct-9", "octocat@us.auth.entire.io"},
-		{"other login server", auIssuer, "acct-1", ""},
-		{"unknown account", usIssuer, "acct-404", ""},
-		{"empty sub", usIssuer, "", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := ""
-			if c := f.FindAccount(tc.issuer, tc.sub); c != nil {
-				got = c.Name
-			}
-			if got != tc.want {
-				t.Errorf("FindAccount(%q, %q) = %q, want %q", tc.issuer, tc.sub, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestNameFor(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name   string
-		claims *tokens.UnverifiedClaims
-		want   string
+		name         string
+		claims       *tokens.UnverifiedClaims
+		want         string
+		wantExisting bool
 	}{
 		{
-			name:   "same account through another provider keeps its context",
-			claims: &tokens.UnverifiedClaims{Issuer: usIssuer, Subject: "acct-1", Handle: "acme.com:user_x"},
-			want:   "us.auth.entire.io",
+			name:         "same account through another provider keeps its first context",
+			claims:       &tokens.UnverifiedClaims{Issuer: usIssuer, Subject: "acct-1", Handle: "acme.com:user_x"},
+			want:         "us.auth.entire.io",
+			wantExisting: true,
 		},
 		{
-			name:   "unmigrated context with the same handle",
-			claims: &tokens.UnverifiedClaims{Issuer: usIssuer, Subject: "acct-7", Handle: "hubot"},
-			want:   "legacy",
+			name:         "issuer differently spelled",
+			claims:       &tokens.UnverifiedClaims{Issuer: "HTTPS://US.auth.entire.io:443/", Subject: "acct-9", Handle: "octocat"},
+			want:         "octocat@us.auth.entire.io",
+			wantExisting: true,
 		},
 		{
-			name:   "github",
-			claims: &tokens.UnverifiedClaims{Issuer: auIssuer, Subject: "acct-2", Handle: "octocat"},
+			name:         "unmigrated context with the same handle",
+			claims:       &tokens.UnverifiedClaims{Issuer: usIssuer, Subject: "acct-7", Handle: "hubot"},
+			want:         "legacy",
+			wantExisting: true,
+		},
+		{
+			name:   "same account on another login server",
+			claims: &tokens.UnverifiedClaims{Issuer: auIssuer, Subject: "acct-1", Handle: "octocat"},
 			want:   "octocat@au.auth.entire.io",
+		},
+		{
+			name:   "no sub never matches an unmigrated context",
+			claims: &tokens.UnverifiedClaims{Issuer: usIssuer, Handle: "newbie"},
+			want:   "newbie@us.auth.entire.io",
 		},
 		{
 			name:   "google",
@@ -94,8 +83,12 @@ func TestNameFor(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := identityFile().NameFor(tc.claims); got != tc.want {
+			got, existing := identityFile().NameFor(tc.claims)
+			if got != tc.want {
 				t.Errorf("NameFor = %q, want %q", got, tc.want)
+			}
+			if (existing != nil) != tc.wantExisting || (existing != nil && existing.Name != got) {
+				t.Errorf("NameFor existing = %+v, want existing=%v named %q", existing, tc.wantExisting, got)
 			}
 		})
 	}
