@@ -125,8 +125,8 @@ func TestActive_RequiresTarget(t *testing.T) {
 }
 
 const (
-	repoWork     = "https://github.com/acme/work.git"
-	repoPersonal = "git@github.com:private/foo.git"
+	repoWork     = "entire://aws-us-east-2.entire.io/gh/acme/work.git"
+	repoPersonal = "entire://aws-us-east-2.entire.io/gh/private/foo"
 	repoUber     = "entire://uber.entire.io/et/system/component"
 	repoInfosys  = "entire://infosys.entire.io/et/system/component"
 )
@@ -138,9 +138,9 @@ func boundStore() *contexts.File {
 		&contexts.Context{Name: "infosys", CoreURL: "https://auth.infosys.entire.io", Sub: "acct-3", KeychainService: "kc:infosys"},
 	)
 	f.Bindings = map[string]string{
-		"github.com/acme":             ctxStaging,
-		"uber.entire.io":              "uber",
-		"infosys.entire.io/et/system": "infosys",
+		"aws-us-east-2.entire.io/gh/acme": ctxStaging,
+		"uber.entire.io":                  "uber",
+		"infosys.entire.io/et/system":     "infosys",
 	}
 	return f
 }
@@ -153,7 +153,7 @@ func TestActive_BindingPrecedence(t *testing.T) {
 		wantSource      string
 		wantBinding     string
 	}{
-		{name: "binding beats current_context", repo: repoWork, wantName: ctxStaging, wantSource: contexts.BindingSource, wantBinding: "github.com/acme"},
+		{name: "binding beats current_context", repo: repoWork, wantName: ctxStaging, wantSource: contexts.BindingSource, wantBinding: "aws-us-east-2.entire.io/gh/acme"},
 		{name: "unbound repo uses current_context", repo: repoPersonal, wantName: ctxProd},
 		{name: "no repo ignores bindings", wantName: ctxProd},
 		{name: "same path on another cluster", repo: repoUber, wantName: "uber", wantSource: contexts.BindingSource, wantBinding: "uber.entire.io"},
@@ -210,7 +210,7 @@ func TestActive_UnreadableBindingFailsClosed(t *testing.T) {
 func TestActive_UnknownBoundContextErrors(t *testing.T) {
 	contexts.SetFlagOverrideForTest(t, "")
 	t.Setenv(contexts.EnvContextVar, "")
-	bindings := map[string]string{"github.com/acme": "gone"}
+	bindings := map[string]string{"aws-us-east-2.entire.io/gh/acme": "gone"}
 	for _, tc := range []struct {
 		name        string
 		file        *contexts.File
@@ -219,15 +219,15 @@ func TestActive_UnknownBoundContextErrors(t *testing.T) {
 		{
 			name: "logins saved",
 			file: &contexts.File{CurrentContext: ctxProd, Contexts: storeFile().Contexts, Bindings: bindings},
-			wantMessage: "the binding for github.com/acme selected login context \"gone\", which is not saved.\n" +
+			wantMessage: "the binding for aws-us-east-2.entire.io/gh/acme selected login context \"gone\", which is not saved.\n" +
 				"Saved contexts: prod, staging\n" +
 				"Run `entire auth contexts` to list them.\n" +
-				"Bind github.com/acme to one of them, or remove that binding.",
+				"Bind aws-us-east-2.entire.io/gh/acme to one of them, or remove that binding.",
 		},
 		{
 			name:        "nothing saved",
 			file:        &contexts.File{Bindings: bindings},
-			wantMessage: "the binding for github.com/acme selected login context \"gone\", but no logins are saved; run `entire login` first",
+			wantMessage: "the binding for aws-us-east-2.entire.io/gh/acme selected login context \"gone\", but no logins are saved; run `entire login` first",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -236,7 +236,7 @@ func TestActive_UnknownBoundContextErrors(t *testing.T) {
 			if !errors.As(err, &unknown) {
 				t.Fatalf("Active = %+v, %v; want *UnknownContextError", sel, err)
 			}
-			if unknown.Name != "gone" || unknown.Source != contexts.BindingSource || unknown.Binding.String() != "github.com/acme" {
+			if unknown.Name != "gone" || unknown.Source != contexts.BindingSource || unknown.Binding.String() != "aws-us-east-2.entire.io/gh/acme" {
 				t.Errorf("UnknownContextError = %+v", unknown)
 			}
 			if err.Error() != tc.wantMessage {

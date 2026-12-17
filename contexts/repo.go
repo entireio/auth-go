@@ -3,31 +3,27 @@ package contexts
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"strings"
 )
 
-// Repo names a repository, or every repository under a path prefix, by host
-// and path: "uber.entire.io/et/system/component", "github.com/acme". The host
-// is part of the name, so the same path on two clusters names two different
-// repositories.
+// Repo names a repository, or every repository under a path prefix, by
+// cluster host and path: "uber.entire.io/et/system/component",
+// "aws-us-east-2.entire.io/gh/acme". The host is part of the name, so the same
+// path on two clusters names two different repositories.
 //
 // A Repo is only made by ParseRepo, so it is always in canonical form: host
-// and path lower-cased, credentials, a default port (22, 80 or 443) and a
-// trailing ".git" dropped.
+// and path lower-cased, credentials, port 443 and a trailing ".git" dropped.
 type Repo struct {
 	host string
 	path string
 }
 
-// ParseRepo reads a git remote URL, in any form git accepts for a network
-// remote ("entire://host/path", "https://host/path.git",
-// "ssh://git@host:2222/path", "git@host:path"), or a canonical "host/path" as
-// Repo.String writes it. The path may be empty or a prefix, naming a whole
-// host or project.
+// ParseRepo reads an entire:// remote URL ("entire://host/gh/acme/work.git")
+// or a canonical "host/path" as Repo.String writes it. The path may be empty
+// or a prefix, naming a whole cluster or project.
 //
-// A forge shorthand such as "gh/acme/repo" is refused rather than guessed at:
+// A forge shorthand such as "gh/acme/work" is refused rather than guessed at:
 // "gh" is not a host.
 func ParseRepo(s string) (Repo, error) {
 	s = strings.TrimSpace(s)
@@ -46,56 +42,31 @@ func ParseRepo(s string) (Repo, error) {
 }
 
 func splitRemote(s string) (host, port, path string, err error) {
-	if strings.Contains(s, "://") {
+	if scheme, _, ok := strings.Cut(s, "://"); ok {
+		if !strings.EqualFold(scheme, "entire") {
+			return "", "", "", fmt.Errorf("only entire:// remotes are supported, not %s://", scheme)
+		}
 		u, err := url.Parse(s)
 		if err != nil {
 			return "", "", "", errors.New("not a valid URL")
 		}
-		if u.Host == "" {
-			return "", "", "", errors.New("a local path names no host")
-		}
 		return u.Hostname(), u.Port(), u.Path, nil
 	}
-	if bracketed, ok := strings.CutPrefix(s, "["); ok {
-		host, rest, found := strings.Cut(bracketed, "]")
-		if !found {
-			return "", "", "", errors.New("unclosed [ in host")
-		}
-		if withPort, ok := strings.CutPrefix(rest, ":"); ok {
-			port, path, _ = strings.Cut(withPort, "/")
-			return host, port, path, nil
-		}
-		return host, "", strings.TrimPrefix(rest, "/"), nil
-	}
-	colon := strings.IndexByte(s, ':')
-	slash := strings.IndexByte(s, '/')
-	if colon >= 0 && (slash < 0 || colon < slash) {
-		authority, rest := s[:colon], s[colon+1:]
-		if at := strings.LastIndexByte(authority, '@'); at >= 0 {
-			return authority[at+1:], "", rest, nil
-		}
-		if p, tail, _ := strings.Cut(rest, "/"); isPort(p) {
-			return authority, p, tail, nil
-		}
-		return authority, "", rest, nil
-	}
-	host, path, _ = strings.Cut(s, "/")
-	return host, "", path, nil
+	hostPort, path, _ := strings.Cut(s, "/")
+	host, port, _ = strings.Cut(hostPort, ":")
+	return host, port, path, nil
 }
 
 func newRepo(host, port, path string) (Repo, error) {
-	host = strings.ToLower(strings.Trim(host, "[]"))
+	host = strings.ToLower(host)
 	if host == "" {
 		return Repo{}, errors.New("no host")
 	}
 	if !validHost(host) {
 		return Repo{}, fmt.Errorf("%q is not a host name", host)
 	}
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
 	switch port {
-	case "", "22", "80", "443":
+	case "", "443":
 	default:
 		if !isPort(port) {
 			return Repo{}, fmt.Errorf("%q is not a port", port)
@@ -115,10 +86,11 @@ func newRepo(host, port, path string) (Repo, error) {
 	return Repo{host: host, path: path}, nil
 }
 
-// validHost accepts an IP address, localhost, or a dotted DNS name. A single
-// label is refused, so forge shorthands like "gh" and "et" never pass as hosts.
+// validHost accepts localhost or a dotted name such as a cluster host or an
+// IPv4 address. A single label is refused, so forge shorthands like "gh" and
+// "et" never pass as hosts.
 func validHost(host string) bool {
-	if host == "localhost" || net.ParseIP(host) != nil {
+	if host == "localhost" {
 		return true
 	}
 	labels := strings.Split(host, ".")
@@ -162,8 +134,8 @@ func (r Repo) String() string {
 func (r Repo) IsZero() bool { return r.host == "" }
 
 // Contains reports whether r is other or a path prefix of it on the same
-// host: "github.com/acme" contains "github.com/acme/work" but not
-// "github.com/acme-labs/work" or "ghe.acme.com/acme/work".
+// host: "uber.entire.io/gh/acme" contains "uber.entire.io/gh/acme/work" but
+// not "uber.entire.io/gh/acme-labs/work" or "infosys.entire.io/gh/acme/work".
 func (r Repo) Contains(other Repo) bool {
 	if r.IsZero() || r.host != other.host {
 		return false

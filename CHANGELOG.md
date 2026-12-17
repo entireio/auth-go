@@ -77,9 +77,10 @@
 - `contexts`: `contexts.json` can bind a repository, or a host or path
   prefix of them, to a login (`File.Bindings`, managed with `File.Bind`,
   `Unbind` and `BindingFor`). Keys are `contexts.Repo`, which `ParseRepo`
-  reads from any git remote URL form and keeps as `host/path`, so the same
-  path on two clusters is two keys; credentials, a default port and `.git`
-  are dropped, and a forge shorthand like `gh/acme` is refused. The most
+  reads from an `entire://` remote URL and keeps as `host/path`, so the same
+  path on two clusters is two keys; credentials, port 443 and `.git` are
+  dropped, and other schemes and forge shorthands like `gh/acme` are
+  refused. The most
   specific binding wins. `File.Active` takes a `Target`, `ForRepo(repo)` for
   the repository the operation acts on or `NoRepo()`; a zero `Target`
   returns `ErrNoTarget` even when `--context` is set, so a caller can't
