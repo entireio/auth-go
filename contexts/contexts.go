@@ -59,6 +59,10 @@ type File struct {
 	CurrentContext string `json:"current_context,omitempty"`
 	// Contexts is kept in on-disk order so listings stay stable across saves.
 	Contexts []*Context `json:"contexts,omitempty"`
+	// Bindings maps a repository, or a host or path prefix of them, in
+	// Repo.String form, to the name of the context that acts on it. Use Bind,
+	// Unbind and BindingFor rather than editing it directly.
+	Bindings map[string]string `json:"bindings,omitempty"`
 
 	extra map[string]json.RawMessage
 }
@@ -235,7 +239,9 @@ func (f *File) Upsert(c *Context) {
 }
 
 // Delete removes the context named name. Deleting the current context clears
-// CurrentContext rather than switching to another login.
+// CurrentContext rather than switching to another login. Bindings to it are
+// kept, so Active fails for their repositories instead of acting as another
+// login there.
 func (f *File) Delete(name string) {
 	if f == nil || name == "" {
 		return

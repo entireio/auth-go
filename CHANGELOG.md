@@ -51,8 +51,8 @@
   the file the same way. `Load`, `Save` and `Modify` (one lock across
   read-modify-write), `File.Find` / `Upsert` / `Delete` / `ContextsForIssuer`
   / `Names`, and `File.Active` for `--context` > `$ENTIRE_CONTEXT` >
-  `current_context` selection with `UnknownContextError` for an explicit
-  name that isn't stored. Deleting the current context clears it rather than
+  binding > `current_context` selection with `UnknownContextError` for a
+  chosen name that isn't stored. Deleting the current context clears it rather than
   switching to another login. JSON fields the package doesn't model, at the
   top level and per context, survive load and save, and `Upsert` carries a
   replaced entry's unknown fields over, so an older binary can't strip a
@@ -74,6 +74,19 @@
   existing context for the same account, whichever provider it used, else
   `<label>@<login server host>`. The caller passes the label; an empty one
   becomes `<provider>:<handle>`, or the account's `sub`.
+- `contexts`: `contexts.json` can bind a repository, or a host or path
+  prefix of them, to a login (`File.Bindings`, managed with `File.Bind`,
+  `Unbind` and `BindingFor`). Keys are `contexts.Repo`, which `ParseRepo`
+  reads from any git remote URL form and keeps as `host/path`, so the same
+  path on two clusters is two keys; credentials, a default port and `.git`
+  are dropped, and a forge shorthand like `gh/acme` is refused. The most
+  specific binding wins. `File.Active` takes a `Target`, `ForRepo(repo)` for
+  the repository the operation acts on or `NoRepo()`; a zero `Target`
+  returns `ErrNoTarget` even when `--context` is set, so a caller can't
+  forget to say which repository it means. An unreadable or conflicting
+  binding fails `Active` instead of falling back to `current_context`.
+  `Selection.FromBinding` and `Selection.Binding` report a binding, which
+  `Explicit` counts; `Requested` doesn't.
 - `tokenmanager.AcquireRefreshLock` takes the cross-process lock a `Manager`
   with the same `LockDir`, `ClientID` and issuer holds while it refreshes, so
   other code can rewrite that credential without racing a refresh.
