@@ -74,8 +74,10 @@ func newRepo(host, port, path string) (Repo, error) {
 		host += ":" + port
 	}
 
-	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
 	path = strings.ToLower(strings.Trim(path, "/"))
+	for strings.HasSuffix(path, ".git") {
+		path = strings.Trim(strings.TrimSuffix(path, ".git"), "/")
+	}
 	if path != "" {
 		for seg := range strings.SplitSeq(path, "/") {
 			if seg == "" || seg == "." || seg == ".." || strings.ContainsAny(seg, " \t") {

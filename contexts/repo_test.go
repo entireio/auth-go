@@ -23,6 +23,8 @@ func TestParseRepo_Canonical(t *testing.T) {
 		{"entire://infosys.entire.io/et/system/component", "infosys.entire.io/et/system/component"},
 		{"entire://AWS-US-East-2.entire.io:443/gh/Acme/Work.git/", "aws-us-east-2.entire.io/gh/acme/work"},
 		{"ENTIRE://aws-us-east-2.entire.io/gh/acme/work", "aws-us-east-2.entire.io/gh/acme/work"},
+		{"entire://aws-us-east-2.entire.io/gh/acme/Work.GIT", "aws-us-east-2.entire.io/gh/acme/work"},
+		{"entire://aws-us-east-2.entire.io/gh/acme/work.git.git", "aws-us-east-2.entire.io/gh/acme/work"},
 		{"entire://user:s3cret@aws-us-east-2.entire.io/gh/acme/work", "aws-us-east-2.entire.io/gh/acme/work"},
 		{"entire://localhost:8080/et/x", "localhost:8080/et/x"},
 		{"localhost:8080/et/x", "localhost:8080/et/x"},
