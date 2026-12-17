@@ -1,6 +1,7 @@
 package contexts_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -50,16 +51,20 @@ func TestBindingFor_FailsClosed(t *testing.T) {
 		{"unreadable key", map[string]string{"gh/acme": "work"}, `"gh"`},
 		{"unrelated unreadable key", map[string]string{"github.com/acme": "work", "gh/private": "personal"}, `"gh"`},
 		{"blank context", map[string]string{"github.com/acme": " "}, "names no context"},
-		{"conflicting spellings", map[string]string{"github.com/acme": "work", "GitHub.com/Acme/": "personal"}, "to both"},
-		{"conflict under a more specific match", map[string]string{"github.com/acme": "work", "GitHub.com/Acme/": "personal", "github.com/acme/work": "work"}, "to both"},
+		{"conflicting spellings", map[string]string{"github.com/acme": "work", "GitHub.com/Acme/": "personal"}, "bound to both"},
+		{"conflict under a more specific match", map[string]string{"github.com/acme": "work", "GitHub.com/Acme/": "personal", "github.com/acme/work": "work"}, "bound to both"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := &contexts.File{Bindings: tc.bindings}
 			for range 20 {
 				_, name, ok, err := f.BindingFor(repo)
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("BindingFor = %q, %v, %v; want an error mentioning %s", name, ok, err, tc.wantErr)
+				var bindingErr *contexts.BindingError
+				if !errors.As(err, &bindingErr) || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("BindingFor = %q, %v, %v; want a *BindingError mentioning %s", name, ok, err, tc.wantErr)
+				}
+				if _, listed := tc.bindings[bindingErr.Key]; !listed {
+					t.Fatalf("BindingError.Key = %q, want one of the stored keys", bindingErr.Key)
 				}
 			}
 		})

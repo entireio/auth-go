@@ -84,7 +84,10 @@
   the repository the operation acts on or `NoRepo()`; a zero `Target`
   returns `ErrNoTarget` even when `--context` is set, so a caller can't
   forget to say which repository it means. An unreadable or conflicting
-  binding fails `Active` instead of falling back to `current_context`.
+  binding fails `Active` with a `*BindingError`, and a binding naming an
+  unsaved login with an `*UnknownContextError` whose `Source` is
+  `BindingSource`, instead of falling back to `current_context`; both are
+  typed so the CLI can word its own fix.
   `Selection.FromBinding` and `Selection.Binding` report a binding, which
   `Explicit` counts; `Requested` doesn't.
 - `tokenmanager.AcquireRefreshLock` takes the cross-process lock a `Manager`

@@ -194,8 +194,9 @@ func TestActive_UnreadableBindingFailsClosed(t *testing.T) {
 	f.Bindings["gh/private"] = ctxProd
 
 	sel, err := f.Active(contexts.ForRepo(mustRepo(t, repoPersonal)))
-	if err == nil || sel.Context != nil {
-		t.Fatalf("Active = %+v, %v; want an error and no login", sel, err)
+	var bindingErr *contexts.BindingError
+	if !errors.As(err, &bindingErr) || bindingErr.Key != "gh/private" || sel.Context != nil {
+		t.Fatalf("Active = %+v, %v; want a *BindingError for gh/private and no login", sel, err)
 	}
 	if sel, err := f.Active(contexts.NoRepo()); err != nil || sel.Context.Name != ctxProd {
 		t.Errorf("Active(NoRepo) = %+v, %v; want %q", sel, err, ctxProd)
