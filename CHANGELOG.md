@@ -51,10 +51,11 @@
   the file the same way. `Load`, `Save` and `Modify` (one lock across
   read-modify-write), `File.Find` / `Upsert` / `Delete` / `ContextsForIssuer`
   / `Names`, and `File.Active` for `--context` > `$ENTIRE_CONTEXT` >
-  `current_context` selection with `UnknownContextError` for an explicit
-  name that isn't stored. Deleting the current context clears it rather than
-  switching to another login. JSON fields the package doesn't model, at the
-  top level and per context, survive load and save, and `Upsert` carries a
+  `entire.context` > `current_context` selection with `UnknownContextError`
+  for an explicit name that isn't stored. Deleting the current context
+  clears it rather than switching to another login. JSON fields the package
+  doesn't model, at the top level and per context, survive load and save,
+  and `Upsert` carries a
   replaced entry's unknown fields over, so an older binary can't strip a
   newer one's fields. The file is written 0600 by atomic temp+rename in a
   0700 directory under an advisory lock; a symlinked or non-regular
@@ -74,6 +75,18 @@
   existing context for the same account, whichever provider it used, else
   `<label>@<login server host>`. The caller passes the label; an empty one
   becomes `<provider>:<handle>`, or the account's `sub`.
+- `contexts`: a repository can bind its login with the `entire.context` git
+  config key (`RepoBindingKey`), ranked after `$ENTIRE_CONTEXT` and before
+  `current_context`. auth-go doesn't read git config: the CLI installs a
+  lookup with `SetRepoBindingLookup`, which `Active` calls at most once per
+  process and only when neither `--context` nor `$ENTIRE_CONTEXT` is set.
+  A blank value is no binding, so an empty `entire.context` in a repository
+  cancels one inherited from an included file. A lookup error fails `Active`
+  rather than falling back to `current_context`, and a binding naming an
+  unsaved login reports where it was set (`RepoBinding.Origin`, as
+  `git config --show-origin` prints it) and how to change or remove it.
+  `Selection.FromRepo` and `Selection.Origin` report a binding;
+  `Selection.Explicit` covers it, `Requested` doesn't.
 - `tokenmanager.AcquireRefreshLock` takes the cross-process lock a `Manager`
   with the same `LockDir`, `ClientID` and issuer holds while it refreshes, so
   other code can rewrite that credential without racing a refresh.
