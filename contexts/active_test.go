@@ -231,6 +231,31 @@ func TestActive_RepoBindingLookupErrorFailsClosed(t *testing.T) {
 	}
 }
 
+func TestActive_RepoBindingLookupPanicDoesNotFallBack(t *testing.T) {
+	contexts.SetFlagOverrideForTest(t, "")
+	t.Setenv(contexts.EnvContextVar, "")
+	calls := 0
+	contexts.SetRepoBindingLookupForTest(t, func() (contexts.RepoBinding, error) {
+		calls++
+		panic("lookup broke")
+	})
+
+	for i := range 2 {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Active call %d did not panic", i+1)
+				}
+			}()
+			sel, err := storeFile().Active()
+			t.Errorf("Active call %d = %+v, %v; want a panic", i+1, sel, err)
+		}()
+	}
+	if calls != 1 {
+		t.Errorf("lookup ran %d times, want 1", calls)
+	}
+}
+
 func TestActive_UnknownRepoBindingErrors(t *testing.T) {
 	contexts.SetFlagOverrideForTest(t, "")
 	t.Setenv(contexts.EnvContextVar, "")

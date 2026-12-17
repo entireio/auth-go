@@ -73,22 +73,7 @@ type RepoBinding struct {
 	Origin string
 }
 
-type repoBindingState struct {
-	lookup  func() (RepoBinding, error)
-	once    sync.Once
-	binding RepoBinding
-	err     error
-}
-
-func (s *repoBindingState) resolve() (RepoBinding, error) {
-	s.once.Do(func() {
-		s.binding, s.err = s.lookup()
-		s.binding.Name = strings.TrimSpace(s.binding.Name)
-	})
-	return s.binding, s.err
-}
-
-var repoBinding atomic.Pointer[repoBindingState]
+var repoBinding atomic.Pointer[func() (RepoBinding, error)]
 
 // SetRepoBindingLookup installs the function Active uses to read the current
 // repository's RepoBindingKey. It should return a zero RepoBinding and a nil
@@ -96,14 +81,20 @@ var repoBinding atomic.Pointer[repoBindingState]
 //
 // Active calls it at most once per installation, and only when neither
 // --context nor $ENTIRE_CONTEXT names a login; the result, error included,
-// is kept for the rest of the process. Installing again discards it, and a
-// nil lookup means no binding.
+// is kept for the rest of the process. A panic in lookup recurs on every
+// call rather than leaving no binding. Installing again discards the result,
+// and a nil lookup means no binding.
 func SetRepoBindingLookup(lookup func() (RepoBinding, error)) {
 	if lookup == nil {
 		repoBinding.Store(nil)
 		return
 	}
-	repoBinding.Store(&repoBindingState{lookup: lookup})
+	resolve := sync.OnceValues(func() (RepoBinding, error) {
+		b, err := lookup()
+		b.Name = strings.TrimSpace(b.Name)
+		return b, err
+	})
+	repoBinding.Store(&resolve)
 }
 
 // SetRepoBindingLookupForTest installs lookup for one test and restores the
@@ -120,11 +111,11 @@ func SetRepoBindingLookupForTest(t interface {
 }
 
 func boundContext() (RepoBinding, error) {
-	state := repoBinding.Load()
-	if state == nil {
+	resolve := repoBinding.Load()
+	if resolve == nil {
 		return RepoBinding{}, nil
 	}
-	return state.resolve()
+	return (*resolve)()
 }
 
 // Selection is the acting login and where the choice came from.
