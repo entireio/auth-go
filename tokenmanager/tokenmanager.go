@@ -781,6 +781,16 @@ func AcquireRefreshLock(ctx context.Context, lockDir, clientID, issuer string) (
 	return release, nil
 }
 
+// ValidateIssuer reports whether New accepts issuer as Config.Issuer with the
+// given AllowInsecureHTTP: an https origin, or an http loopback origin when
+// allowInsecureHTTP is set. AcquireRefreshLock accepts exactly the issuers this
+// accepts with allowInsecureHTTP set, so a caller can tell an issuer no Manager
+// can have locked from a lock it failed to take.
+func ValidateIssuer(issuer string, allowInsecureHTTP bool) error {
+	_, err := oauthhttp.ValidateOriginURL(issuer, allowInsecureHTTP, "issuer")
+	return err //nolint:wrapcheck // pass through with field-named message
+}
+
 func refreshLockPath(lockDir, clientID, issuer string) string {
 	if lockDir == "" {
 		if cache, err := os.UserCacheDir(); err == nil {

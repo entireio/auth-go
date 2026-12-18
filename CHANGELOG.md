@@ -77,6 +77,12 @@
 - `tokenmanager.AcquireRefreshLock` takes the cross-process lock a `Manager`
   with the same `LockDir`, `ClientID` and issuer holds while it refreshes, so
   other code can rewrite that credential without racing a refresh.
+- `tokenmanager.ValidateIssuer(issuer, allowInsecureHTTP)` reports whether
+  `New` accepts an issuer, without building a `Manager`. With
+  `allowInsecureHTTP` set it also says whether `AcquireRefreshLock` accepts it,
+  so a caller can skip the lock for an issuer no `Manager` can refresh (a
+  login server with a path, or plain http off loopback) instead of failing on
+  it.
 - New `crossjuris` package: an `http.RoundTripper` that follows
   entire-core's cross-jurisdiction `421 Misdirected Request` to the
   `home_core_url` in its body, once, replaying the buffered request body.
