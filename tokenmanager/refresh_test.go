@@ -212,16 +212,25 @@ func TestAcquireRefreshLock_ExcludesTheManagersLock(t *testing.T) {
 
 func TestAcquireRefreshLock_RejectsBadInput(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, clientID, issuer string }{
-		{"no client ID", "", "https://auth.example.com"},
-		{"issuer with a path", "cli-a", "https://auth.example.com/oauth"},
-		{"plain http off loopback", "cli-a", "http://auth.example.com"},
+	for _, tc := range []struct {
+		name, clientID, issuer string
+		invalidIssuer          bool
+	}{
+		{"no client ID", "", "https://auth.example.com", false},
+		{"no issuer", "cli-a", "", true},
+		{"issuer with a path", "cli-a", "https://auth.example.com/oauth", true},
+		{"issuer with a query", "cli-a", "https://auth.example.com?x=1", true},
+		{"plain http off loopback", "cli-a", "http://auth.example.com", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if release, err := AcquireRefreshLock(t.Context(), t.TempDir(), tc.clientID, tc.issuer); err == nil {
+			release, err := AcquireRefreshLock(t.Context(), t.TempDir(), tc.clientID, tc.issuer)
+			if err == nil {
 				release()
 				t.Fatal("AcquireRefreshLock = nil error")
+			}
+			if got := errors.Is(err, ErrInvalidIssuer); got != tc.invalidIssuer {
+				t.Fatalf("errors.Is(%v, ErrInvalidIssuer) = %t, want %t", err, got, tc.invalidIssuer)
 			}
 		})
 	}

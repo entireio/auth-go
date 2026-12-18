@@ -84,6 +84,12 @@ var ErrNoRefreshPath = errors.New("refresh required but Config.RefreshPath is em
 // failure now.
 var ErrPersistFailed = errors.New("refresh: rotated credentials could not be persisted; session will require re-login")
 
+// ErrInvalidIssuer is wrapped into the error AcquireRefreshLock returns for an
+// issuer no Manager accepts, even with AllowInsecureHTTP: not an https origin
+// or an http loopback one. No Manager can hold that issuer's lock, so a caller
+// can match on it with errors.Is and go ahead without one.
+var ErrInvalidIssuer = errors.New("invalid issuer")
+
 // persistMaxAttempts bounds how many times persistRefreshed tries to save the
 // rotated credentials after a successful grant. The refresh + process locks
 // are held across all attempts, so a peer can't read the stale predecessor
@@ -764,7 +770,8 @@ func (m *Manager) processLock() ProcessLock {
 // LockDir, ClientID and Issuer holds while it refreshes, saves or deletes its
 // credential, so a caller can rewrite that credential without racing a
 // refresh. It blocks until the lock is held or ctx is done, and returns an
-// idempotent release func. The lock is not reentrant: while holding it, don't
+// idempotent release func. An issuer no Manager accepts fails with
+// ErrInvalidIssuer. The lock is not reentrant: while holding it, don't
 // call a Manager for the same issuer in this process.
 func AcquireRefreshLock(ctx context.Context, lockDir, clientID, issuer string) (release func(), err error) {
 	if strings.TrimSpace(clientID) == "" {
@@ -772,7 +779,7 @@ func AcquireRefreshLock(ctx context.Context, lockDir, clientID, issuer string) (
 	}
 	normIssuer, err := oauthhttp.ValidateOriginURL(issuer, true, "issuer")
 	if err != nil {
-		return nil, fmt.Errorf("refresh lock: %w", err)
+		return nil, fmt.Errorf("refresh lock: %w: %w", ErrInvalidIssuer, err)
 	}
 	release, err = proclock.New(refreshLockPath(lockDir, clientID, normIssuer)).Acquire(ctx)
 	if err != nil {
