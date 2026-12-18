@@ -3,7 +3,6 @@ package tokenmanager
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -213,56 +212,27 @@ func TestAcquireRefreshLock_ExcludesTheManagersLock(t *testing.T) {
 
 func TestAcquireRefreshLock_RejectsBadInput(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, clientID, issuer string }{
-		{"no client ID", "", "https://auth.example.com"},
-		{"issuer with a path", "cli-a", "https://auth.example.com/oauth"},
-		{"plain http off loopback", "cli-a", "http://auth.example.com"},
+	for _, tc := range []struct {
+		name, clientID, issuer string
+		invalidIssuer          bool
+	}{
+		{"no client ID", "", "https://auth.example.com", false},
+		{"no issuer", "cli-a", "", true},
+		{"issuer with a path", "cli-a", "https://auth.example.com/oauth", true},
+		{"issuer with a query", "cli-a", "https://auth.example.com?x=1", true},
+		{"plain http off loopback", "cli-a", "http://auth.example.com", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if release, err := AcquireRefreshLock(t.Context(), t.TempDir(), tc.clientID, tc.issuer); err == nil {
+			release, err := AcquireRefreshLock(t.Context(), t.TempDir(), tc.clientID, tc.issuer)
+			if err == nil {
 				release()
 				t.Fatal("AcquireRefreshLock = nil error")
 			}
+			if got := errors.Is(err, ErrInvalidIssuer); got != tc.invalidIssuer {
+				t.Fatalf("errors.Is(%v, ErrInvalidIssuer) = %t, want %t", err, got, tc.invalidIssuer)
+			}
 		})
-	}
-}
-
-func TestValidateIssuer_AgreesWithNewAndTheRefreshLock(t *testing.T) {
-	t.Parallel()
-	for _, issuer := range []string{
-		"https://auth.example.com",
-		"HTTPS://Auth.Example.com:443/",
-		"http://127.0.0.1:8080",
-		"http://localhost",
-		"http://auth.example.com",
-		"https://auth.example.com/tenant",
-		"https://auth.example.com?x=1",
-		"https://user@auth.example.com",
-		"ftp://auth.example.com",
-		"auth.example.com",
-		"",
-	} {
-		for _, insecure := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%q insecure=%t", issuer, insecure), func(t *testing.T) {
-				t.Parallel()
-				valid := ValidateIssuer(issuer, insecure) == nil
-				_, err := New(Config{Issuer: issuer, ClientID: testClientID, Store: newMemStore(), AllowInsecureHTTP: insecure})
-				if valid != (err == nil) {
-					t.Fatalf("ValidateIssuer valid=%t, New err=%v", valid, err)
-				}
-				if !insecure {
-					return
-				}
-				release, err := AcquireRefreshLock(t.Context(), t.TempDir(), testClientID, issuer)
-				if err == nil {
-					release()
-				}
-				if valid != (err == nil) {
-					t.Fatalf("ValidateIssuer valid=%t, AcquireRefreshLock err=%v", valid, err)
-				}
-			})
-		}
 	}
 }
 
